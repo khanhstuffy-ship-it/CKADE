@@ -1,26 +1,32 @@
-"""Đăng nhập COVCCI: Username = MST, Password = MST (xem docs/01 mục 3).
+"""Đăng nhập COVCCI: Username = Password = MST (xem docs/01 mục 3).
 
-⚠️ GEN 0/1 — stub: luồng và selector nút "Đăng nhập" / ô Username / Password
-suy ra từ ảnh chụp màn hình video (docs/01). CHƯA xác nhận trên trang thật vì
-chưa có quyền đăng nhập thử. Trước khi chạy thật, cần:
-  1. Xác nhận lại các selector LOGIN_* bên dưới bằng một lần đăng nhập thử thủ công.
-  2. Kiểm tra cổng có CAPTCHA hay không (docs/02 mục J, câu hỏi 3) — nếu có,
-     auto-login có thể bất khả thi và cần quay lại Phương án A (bán tự động).
+Tách làm 2 phần để test được phần quan trọng mà không cần site thật:
+  - `detect_login_result(page)` — PHÁN ĐOÁN đăng nhập thành/bại từ trạng thái
+    trang. Hàm thuần, test được bằng HTML giả.
+  - `login(page, mst, settings)` — luồng thao tác thật (goto/điền/bấm). Selector
+    đánh dấu CẦN XÁC NHẬN vì suy từ video; phần phán đoán kết quả dùng lại
+    detect_login_result.
+
+⚠️ Trước khi chạy thật cần kiểm tra cổng có CAPTCHA không (docs/02 mục J câu 3).
+Nếu có CAPTCHA, auto-login bất khả thi → quay lại Phương án A (bán tự động).
 """
 from __future__ import annotations
 
 from src.config import Settings
-from src.utils import get_logger, retry
+from src.utils import get_logger, random_delay
 
 logger = get_logger(__name__)
 
-# Selector CẦN XÁC NHẬN khi có quyền truy cập thật:
-LOGIN_BUTTON_TEXT = "Đăng nhập"  # nút mở form login trên trang chủ VCCI
-USERNAME_INPUT_SELECTOR = 'input[name="Username" i], input[placeholder*="Username" i]'
-PASSWORD_INPUT_SELECTOR = 'input[name="Password" i], input[type="password"]'
-SUBMIT_BUTTON_TEXT = "Login"
-LOGIN_FAIL_INDICATOR_TEXT = "fail"  # thông báo lỗi khi login sai, cần xác nhận text chính xác tiếng Việt
-LOGOUT_LINK_TEXT = "Đăng xuất"
+# --- Selector/text CẦN XÁC NHẬN trên trang thật ----------------------------
+LOGIN_BUTTON_TEXT = "Đăng nhập"  # nút mở form login ở trang chủ
+USERNAME_INPUT_SELECTOR = 'input[name="Username" i], input[placeholder*="Username" i], input[id*="Username" i]'
+PASSWORD_INPUT_SELECTOR = 'input[type="password"], input[name="Password" i], input[id*="Password" i]'
+SUBMIT_BUTTON_SELECTOR = 'button:has-text("Login"), input[type="submit"], button[type="submit"]'
+LOGOUT_TEXT = "Đăng xuất"
+
+# Dấu hiệu nhận biết kết quả (CẦN XÁC NHẬN text chính xác của cổng):
+LOGIN_FAIL_TEXTS = ("login failed", "đăng nhập thất bại", "sai", "không đúng", "fail")
+LOGIN_SUCCESS_MARKERS = ("đăng xuất", "logout", "quản lý hồ sơ", "hồ sơ doanh nghiệp")
 
 
 class LoginResult:
@@ -31,31 +37,77 @@ class LoginResult:
     def __bool__(self) -> bool:
         return self.ok
 
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"LoginResult(ok={self.ok}, reason={self.reason!r})"
 
-@retry(max_retries=1)
-def login(page: "object", mst: str, settings: Settings) -> LoginResult:  # noqa: ARG001
-    """Đăng nhập với Username=Password=MST.
 
-    `page` là đối tượng Playwright Page (gõ kiểu lỏng ở đây để file này import
-    được mà không bắt buộc cài playwright — hữu ích khi chạy test/lint).
+_JS_PAGE_TEXT = r"""
+() => (document.body ? document.body.innerText : "").toLowerCase()
+"""
 
-    Trả về LoginResult(ok=False, reason="login_fail") khi sai MST — đây là
-    trường hợp BÌNH THƯỜNG (không phải lỗi hệ thống), vòng lặp ở main.py sẽ
-    bỏ qua và sang MST kế tiếp, không retry/crash.
+
+def detect_login_result(page: "object") -> LoginResult:
+    """Phán đoán đăng nhập thành/bại từ nội dung trang hiện tại.
+
+    Thứ tự ưu tiên:
+      1. Có text báo lỗi đăng nhập -> fail (an toàn: coi như sai MST, bỏ qua).
+      2. Có dấu hiệu đã đăng nhập (link Đăng xuất / vào trang hồ sơ) -> ok.
+      3. Không rõ -> fail với reason 'unknown' (không mạo hiểm cào khi chưa chắc).
     """
-    raise NotImplementedError(
-        "GEN 0/1 stub — cần triển khai thật với Playwright:\n"
-        "  1. page.goto(settings.base_url)\n"
-        "  2. Bấm nút có text LOGIN_BUTTON_TEXT để mở form\n"
-        "  3. Điền USERNAME_INPUT_SELECTOR = mst, PASSWORD_INPUT_SELECTOR = mst\n"
-        "  4. Bấm submit, chờ điều hướng hoặc thông báo lỗi\n"
-        "  5. Nếu thấy LOGIN_FAIL_INDICATOR_TEXT -> return LoginResult(False, 'login_fail')\n"
-        "  6. Nếu vào được trang quản lý hồ sơ -> return LoginResult(True)\n"
-        "Xem docs/02 mục C trước khi chạy thật (cần quyền + xác nhận không có CAPTCHA)."
-    )
+    text = page.evaluate(_JS_PAGE_TEXT)  # type: ignore[attr-defined]
+    for t in LOGIN_FAIL_TEXTS:
+        if t in text:
+            return LoginResult(False, "login_fail")
+    for m in LOGIN_SUCCESS_MARKERS:
+        if m in text:
+            return LoginResult(True)
+    return LoginResult(False, "unknown")
 
 
-def logout(page: "object") -> None:  # noqa: ARG001
-    raise NotImplementedError(
-        "GEN 0/1 stub — bấm link/nút có text LOGOUT_LINK_TEXT, chờ quay lại màn hình login."
-    )
+def login(page: "object", mst: str, settings: Settings) -> LoginResult:
+    """Đăng nhập với Username=Password=MST rồi phán đoán kết quả.
+
+    Trả về LoginResult(ok=False, reason='login_fail') khi sai MST — trường hợp
+    BÌNH THƯỜNG, vòng lặp main sẽ bỏ qua và sang MST kế (đúng ý 'có thể lỗi').
+    """
+    page.goto(settings.base_url, wait_until="domcontentloaded")  # type: ignore[attr-defined]
+
+    # Mở form login nếu cần (một số trang form đã hiện sẵn).
+    try:
+        btn = page.get_by_text(LOGIN_BUTTON_TEXT, exact=False)  # type: ignore[attr-defined]
+        if btn.count() > 0:
+            btn.first.click()
+    except Exception:  # noqa: BLE001
+        pass  # form có thể đã hiện sẵn
+
+    # Điền Username = Password = MST.
+    page.fill(USERNAME_INPUT_SELECTOR, mst)  # type: ignore[attr-defined]
+    page.fill(PASSWORD_INPUT_SELECTOR, mst)  # type: ignore[attr-defined]
+
+    # Bấm đăng nhập.
+    try:
+        page.click(SUBMIT_BUTTON_SELECTOR)  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001
+        page.keyboard.press("Enter")  # type: ignore[attr-defined]
+
+    # Chờ trang phản hồi (điều hướng hoặc hiện thông báo).
+    try:
+        page.wait_for_load_state("networkidle", timeout=settings.browser_timeout_ms)  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001
+        pass
+    random_delay(0.5, 1.0)
+
+    result = detect_login_result(page)
+    logger.info("MST %s: đăng nhập %s", mst, "OK" if result.ok else f"thất bại ({result.reason})")
+    return result
+
+
+def logout(page: "object") -> None:
+    """Đăng xuất để sẵn sàng cho MST kế tiếp."""
+    try:
+        link = page.get_by_text(LOGOUT_TEXT, exact=False)  # type: ignore[attr-defined]
+        if link.count() > 0:
+            link.first.click()
+            page.wait_for_load_state("domcontentloaded")  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001
+        logger.warning("Không tìm thấy nút Đăng xuất — có thể cần xác nhận lại selector.")

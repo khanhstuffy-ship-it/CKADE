@@ -44,15 +44,16 @@ def test_write_excel_creates_two_sheets_with_headers(tmp_path: Path) -> None:
 
     assert output_path.exists()
     wb = load_workbook(output_path)
-    assert wb.sheetnames == ["TongHop", "LienHe"]
+    assert wb.sheetnames == ["TongHop", "DanhBa_PIC"]
 
     ws_tonghop = wb["TongHop"]
     assert [c.value for c in ws_tonghop[1]] == TONGHOP_HEADERS
     assert ws_tonghop.max_row == 3  # header + 2 công ty
+    assert ws_tonghop.freeze_panes == "A2"  # giữ hàng tiêu đề
 
-    ws_lienhe = wb["LienHe"]
-    assert [c.value for c in ws_lienhe[1]] == LIENHE_HEADERS
-    assert ws_lienhe.max_row == 2  # header + 1 liên hệ (MST thứ hai không có contact)
+    ws_pic = wb["DanhBa_PIC"]
+    assert [c.value for c in ws_pic[1]] == LIENHE_HEADERS
+    assert ws_pic.max_row == 2  # header + 1 liên hệ (MST thứ hai không có contact)
 
 
 def test_write_excel_with_empty_list_still_creates_valid_file(tmp_path: Path) -> None:
@@ -60,3 +61,19 @@ def test_write_excel_with_empty_list_still_creates_valid_file(tmp_path: Path) ->
     write_excel([], output_path)
     wb = load_workbook(output_path)
     assert wb["TongHop"].max_row == 1  # chỉ có header
+    assert wb.sheetnames == ["TongHop", "DanhBa_PIC"]
+
+
+def test_write_excel_highlights_failed_rows(tmp_path: Path) -> None:
+    # Dòng login_fail phải được tô màu đỏ nhạt để dễ lọc (user: "có thể sẽ lỗi").
+    profiles = [
+        CompanyProfile(mst="0000000000", company_name_vi="OK Co", status="ok"),
+        CompanyProfile(mst="0000000001", status="login_fail"),
+    ]
+    output_path = tmp_path / "hl.xlsx"
+    write_excel(profiles, output_path)
+    wb = load_workbook(output_path)
+    ws = wb["TongHop"]
+    # hàng 3 = công ty login_fail → có fill khác trắng
+    fill = ws.cell(row=3, column=1).fill
+    assert fill.fgColor.rgb not in (None, "00000000")
