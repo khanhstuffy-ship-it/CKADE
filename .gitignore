@@ -1,0 +1,7 @@
+data/output/
+data/mst_input.csv
+*.xlsx
+__pycache__/
+.env
+docs/transcript-whisper.txt
+reference-extension/
