@@ -1,10 +1,23 @@
 # 02 — Bàn giao kế hoạch dựng phần mềm CKADE
 
-> Mục tiêu file: để sáng dậy bạn mở ra **duyệt toàn bộ** rồi mới code. **Chưa có code thật** ở đây — chỉ kế hoạch, kiến trúc, sườn, checklist. Mỗi giờ (01:00→06:00 giờ VN) lịch tự động sẽ **nâng cấp** file này thêm một thế hệ.
+> Mục tiêu file: để bạn mở ra **duyệt toàn bộ** trước khi code thật nhiều hơn. Mỗi giờ lịch tự động sẽ **nâng cấp** file này thêm một thế hệ.
 
 - Ngày lập: 2026-12-29 (giờ VN)
-- Thế hệ hiện tại: **Gen 0 (baseline)** — xem lịch sử ở `docs/03-NANG-CAP-log.md`
+- Thế hệ hiện tại: **Gen 1** — xem lịch sử ở `docs/03-NANG-CAP-log.md`
 - Nguồn: xem `docs/01-DAU-VAO-tong-hop.md`
+
+## 📌 QUYẾT ĐỊNH ĐÃ CHỐT (bạn duyệt)
+
+**Chọn Phương án B — chạy trên máy bạn (Playwright, không dùng GitHub Actions để vận hành).**
+
+Lý do: lần chạy thật đầu tiên gần như chắc chắn cần sửa selector/kiểm tra CAPTCHA; chạy trên máy bạn cho phép bật trình duyệt có giao diện để debug trực tiếp, và dữ liệu cá nhân (tên/SĐT/email người phụ trách công ty) không phải đi qua hạ tầng GitHub. Phương án C (`.github/workflows/collect.yml`) vẫn được **giữ lại trong repo nhưng TẮT** (chỉ `workflow_dispatch` tay), để dùng sau này nếu cần "tắt máy vẫn chạy" — không xoá, chỉ chưa dùng.
+
+**Sườn code (`src/`) đã dựng và đã chạy thử thật trong môi trường dev:**
+- `config.py`, `fields.py`, `utils.py`, `excel.py` — đã viết đầy đủ, đã chạy qua test thật (pytest 4/4 pass).
+- `login.py`, `scrape.py` — khung đúng luồng nhưng phần đọc DOM thật còn là **stub** (`NotImplementedError` có ghi rõ việc cần làm), vì cần xác nhận selector + CAPTCHA trên trang thật trước (xem mục C bên dưới) — **không code liều để tránh bị khoá tài khoản/IP**.
+- `main.py` đã chạy thử end-to-end: mở Chromium thật, lặp qua danh sách MST giả, dừng đúng ở bước login (đúng chủ ý), ghi Excel ra 2 sheet đúng cấu trúc.
+
+Việc còn lại trước khi chạy với dữ liệu thật: xem mục C (quyền truy cập) + G (checklist chuẩn bị) bên dưới.
 
 ---
 

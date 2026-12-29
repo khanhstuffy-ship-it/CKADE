@@ -1,0 +1,47 @@
+# Phương án C (docs/02 mục D): chạy thu thập dữ liệu "tắt máy vẫn chạy".
+#
+# ⚠️ TẮT THEO MẶC ĐỊNH (workflow_dispatch only) cho tới khi:
+#   1. Repo này được chuyển sang PRIVATE (danh sách MST là dữ liệu nhạy cảm).
+#   2. Danh sách MST thật được nạp qua GitHub Secret, KHÔNG commit vào repo.
+#   3. src/login.py và src/scrape.py đã code xong thật (hết NotImplementedError).
+#
+# Khi đã sẵn sàng, bỏ comment phần `schedule:` bên dưới để chạy tự động theo cron.
+name: Thu thập dữ liệu COVCCI
+
+on:
+  workflow_dispatch: {}
+  # schedule:
+  #   - cron: "0 2 * * *"  # 02:00 UTC = 09:00 giờ VN hàng ngày — CHỈ bật sau khi đủ 3 điều kiện trên
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cài dependency
+        run: |
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
+
+      - name: Nạp danh sách MST từ Secret (không commit dữ liệu thật)
+        env:
+          MST_LIST_CSV: ${{ secrets.MST_LIST_CSV }}
+        run: |
+          mkdir -p data
+          printf '%s' "$MST_LIST_CSV" > data/mst_input.csv
+
+      - name: Chạy thu thập
+        run: python -m src.main
+
+      - name: Tải kết quả lên Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: covcci-data-${{ github.run_id }}
+          path: data/output/*.xlsx
+          retention-days: 14
