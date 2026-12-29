@@ -54,6 +54,9 @@ class Settings:
     base_url: str = "https://covcci.com.vn"
     mst_input_path: Path = DATA_DIR / "mst_input.csv"
     output_xlsx_path: Path = OUTPUT_DIR / "covcci_data.xlsx"
+    # File checkpoint (resume giữa các đợt). Mặc định nằm CẠNH file output để
+    # không dùng nhầm chung giữa các lần chạy khác output.
+    checkpoint_path: Path = OUTPUT_DIR / "checkpoint.json"
 
     # Trình duyệt: headless khi chạy ngầm/CI; để false khi debug cần nhìn thấy.
     headless: bool = True
@@ -82,6 +85,15 @@ def get_settings() -> Settings:
         mst_input_path=Path(os.environ.get("CKADE_MST_INPUT", str(DATA_DIR / "mst_input.csv"))),
         output_xlsx_path=Path(
             os.environ.get("CKADE_OUTPUT_XLSX", str(OUTPUT_DIR / "covcci_data.xlsx"))
+        ),
+        checkpoint_path=Path(
+            os.environ.get(
+                "CKADE_CHECKPOINT_PATH",
+                str(
+                    Path(os.environ.get("CKADE_OUTPUT_XLSX", str(OUTPUT_DIR / "covcci_data.xlsx"))).parent
+                    / "checkpoint.json"
+                ),
+            )
         ),
         headless=_env_bool("CKADE_HEADLESS", True),
         browser_timeout_ms=_env_int("CKADE_BROWSER_TIMEOUT_MS", 20_000),

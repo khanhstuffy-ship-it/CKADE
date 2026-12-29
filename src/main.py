@@ -47,7 +47,7 @@ def read_mst_list(path: Path) -> list[str]:
 def run(settings: Settings) -> int:
     """Chạy toàn bộ vòng lặp. Trả về số công ty xử lý thành công."""
     mst_list = read_mst_list(settings.mst_input_path)
-    checkpoint = Checkpoint(settings.output_xlsx_path.parent.parent / "checkpoint.json")
+    checkpoint = Checkpoint(settings.checkpoint_path)
 
     profiles: list[CompanyProfile] = []
     processed = 0

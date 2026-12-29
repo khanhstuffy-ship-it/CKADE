@@ -40,6 +40,7 @@ def test_full_pipeline_against_mock(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         monkeypatch.setenv("CKADE_BASE_URL", server.base_url)
         monkeypatch.setenv("CKADE_MST_INPUT", str(input_csv))
         monkeypatch.setenv("CKADE_OUTPUT_XLSX", str(output_xlsx))
+        monkeypatch.setenv("CKADE_CHECKPOINT_PATH", str(tmp_path / "checkpoint.json"))
         monkeypatch.setenv("CKADE_DELAY_MIN_S", "0")
         monkeypatch.setenv("CKADE_DELAY_MAX_S", "0")
         monkeypatch.setenv("CKADE_HEADLESS", "true")

@@ -32,6 +32,7 @@ def main() -> int:
         os.environ["CKADE_BASE_URL"] = server.base_url
         os.environ["CKADE_MST_INPUT"] = str(input_csv)
         os.environ["CKADE_OUTPUT_XLSX"] = str(output_xlsx)
+        os.environ["CKADE_CHECKPOINT_PATH"] = str(tmpdir / "checkpoint.json")
         os.environ["CKADE_DELAY_MIN_S"] = "0"
         os.environ["CKADE_DELAY_MAX_S"] = "0"
         os.environ["CKADE_HEADLESS"] = "true"
