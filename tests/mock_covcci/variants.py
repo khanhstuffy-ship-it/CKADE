@@ -149,6 +149,84 @@ def build_variants() -> list[Variant]:
         "co_phone": "", "co_email": "", "business_lines": "",
     }, {"f6@mp.test", "g6@mp.test"}))
 
+    # === NHÂN ĐÔI (Gen 6): 6 -> 12, case khó hơn =========================
+
+    # V7 — nhãn có dấu ":" ở cuối.
+    html = _page(
+        '<input id="form_txtName_Vi_7" value="Công ty Mô Phỏng 7"/>'
+        '<fieldset><legend>Thông tin chung</legend>'
+        + _f("Mã số thuế:", "0000000007") + _f("Địa chỉ:", "7 GL")
+        + _f("Điện thoại:", "02800000007") + _f("Email:", "cty7@mp.test")
+        + "</fieldset>" + _f("Ngành nghề kinh doanh:", "Logistics")
+    )
+    V.append(Variant("v7_colon_labels", html, {
+        "company_name_vi": "Công ty Mô Phỏng 7", "address": "7 GL",
+        "phone": "02800000007", "email": "cty7@mp.test", "co_name": "",
+        "co_phone": "", "co_email": "", "business_lines": "Logistics",
+    }, set()))
+
+    # V8 — nhãn VIẾT HOA toàn bộ.
+    html = _page(
+        '<input id="form_txtName_Vi_8" value="Công ty Mô Phỏng 8"/>'
+        '<fieldset><legend>Thông tin chung</legend>'
+        + _f("MÃ SỐ THUẾ", "0000000008") + _f("ĐỊA CHỈ", "8 GL")
+        + _f("ĐIỆN THOẠI", "02800000008") + _f("EMAIL", "cty8@mp.test")
+        + "</fieldset>"
+    )
+    V.append(Variant("v8_uppercase_labels", html, {
+        "company_name_vi": "Công ty Mô Phỏng 8", "address": "8 GL",
+        "phone": "02800000008", "email": "cty8@mp.test", "co_name": "",
+        "co_phone": "", "co_email": "", "business_lines": "",
+    }, set()))
+
+    # V9 — header grid có khoảng trắng/xuống dòng thừa.
+    html = _page(
+        '<input id="form_txtName_Vi_9" value="Công ty Mô Phỏng 9"/>'
+        + _grid(["  Chức vụ ", " Họ và tên\n", "Điện thoại ", "  Email"],
+                [["NV", "Ngô H", "0911000009", "h9@mp.test"]])
+    )
+    V.append(Variant("v9_grid_header_whitespace", html, {
+        "company_name_vi": "Công ty Mô Phỏng 9", "address": "", "phone": "",
+        "email": "", "co_name": "", "co_phone": "", "co_email": "", "business_lines": "",
+    }, {"h9@mp.test"}))
+
+    # V10 — email công ty vs email C/O dễ lẫn (phải đúng section).
+    html = _page(
+        '<input id="form_txtName_Vi_10" value="Công ty Mô Phỏng 10"/>'
+        + '<fieldset><legend>Thông tin chung</legend>'
+        + _f("Địa chỉ", "10 GL") + _f("Điện thoại", "02800000010")
+        + _f("Email", "congty10@mp.test") + "</fieldset>"
+        + _co_block("Trịnh Mười", "0900000010", "pic10@mp.test")
+    )
+    V.append(Variant("v10_email_section_scope", html, {
+        "company_name_vi": "Công ty Mô Phỏng 10", "address": "10 GL",
+        "phone": "02800000010", "email": "congty10@mp.test", "co_name": "Trịnh Mười",
+        "co_phone": "0900000010", "co_email": "pic10@mp.test", "business_lines": "",
+    }, set()))
+
+    # V11 — grid thiếu cột Email (chỉ chức vụ + tên + SĐT).
+    html = _page(
+        '<input id="form_txtName_Vi_11" value="Công ty Mô Phỏng 11"/>'
+        + _grid(["Chức vụ", "Họ và tên", "Điện thoại"],
+                [["GĐ", "Lý K", "0911000011"]])
+    )
+    V.append(Variant("v11_grid_no_email", html, {
+        "company_name_vi": "Công ty Mô Phỏng 11", "address": "", "phone": "",
+        "email": "", "co_name": "", "co_phone": "", "co_email": "", "business_lines": "",
+    }, set()))  # không có email -> tập email rỗng, nhưng liên hệ vẫn được bắt
+
+    # V12 — liên hệ trùng giữa 2 grid (phải khử trùng).
+    dup = ["TP", "Mai L", "0911000012", "l12@mp.test"]
+    html = _page(
+        '<input id="form_txtName_Vi_12" value="Công ty Mô Phỏng 12"/>'
+        + _grid(["Chức vụ", "Họ và tên", "Điện thoại", "Email"], [dup])
+        + _grid(["Chức vụ", "Họ và tên", "Điện thoại", "Email"], [dup])
+    )
+    V.append(Variant("v12_duplicate_contacts", html, {
+        "company_name_vi": "Công ty Mô Phỏng 12", "address": "", "phone": "",
+        "email": "", "co_name": "", "co_phone": "", "co_email": "", "business_lines": "",
+    }, {"l12@mp.test"}))
+
     return V
 
 

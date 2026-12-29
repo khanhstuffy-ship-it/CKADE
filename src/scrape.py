@@ -92,7 +92,9 @@ _JS_READ_VALUE_BY_LABEL = r"""
   function inputValueByLabel(label, root){
     const wanted = key(label).replace(/:$/,'');
     const nodes = [...root.querySelectorAll('*')].filter(
-      el => el.children.length < 4 && key(el.textContent).replace(/:$/,'') === wanted);
+      el => el.children.length < 4
+        && !el.closest('.x-grid')            // header/ô cột lưới KHÔNG phải nhãn field
+        && key(el.textContent).replace(/:$/,'') === wanted);
     for (const node of nodes){
       if (node.htmlFor){
         const linked = document.getElementById(node.htmlFor);
