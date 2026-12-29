@@ -45,39 +45,51 @@ def _env_bool(name: str, default: bool) -> bool:
 
 @dataclass(frozen=True)
 class Settings:
-    """Tất cả tham số điều khiển vòng lặp thu thập."""
+    """Tất cả tham số điều khiển vòng lặp thu thập.
 
-    base_url: str = os.environ.get("CKADE_BASE_URL", "https://covcci.com.vn")
+    Giá trị mặc định ở đây chỉ là fallback tĩnh; để đọc từ biến môi trường / .env
+    đúng tại thời điểm chạy, dùng get_settings() thay vì Settings() trực tiếp.
+    """
 
-    # Đường dẫn file đầu vào (danh sách MST) và đầu ra (Excel).
-    mst_input_path: Path = Path(
-        os.environ.get("CKADE_MST_INPUT", str(DATA_DIR / "mst_input.csv"))
-    )
-    output_xlsx_path: Path = Path(
-        os.environ.get("CKADE_OUTPUT_XLSX", str(OUTPUT_DIR / "covcci_data.xlsx"))
-    )
+    base_url: str = "https://covcci.com.vn"
+    mst_input_path: Path = DATA_DIR / "mst_input.csv"
+    output_xlsx_path: Path = OUTPUT_DIR / "covcci_data.xlsx"
 
     # Trình duyệt: headless khi chạy ngầm/CI; để false khi debug cần nhìn thấy.
-    headless: bool = _env_bool("CKADE_HEADLESS", True)
-    browser_timeout_ms: int = _env_int("CKADE_BROWSER_TIMEOUT_MS", 20_000)
+    headless: bool = True
+    browser_timeout_ms: int = 20_000
 
     # Rate limit: nghỉ ngẫu nhiên giữa [min, max] giây sau mỗi MST, để
     # không dồn dập request vào hệ thống VCCI.
-    delay_min_seconds: float = _env_float("CKADE_DELAY_MIN_S", 2.0)
-    delay_max_seconds: float = _env_float("CKADE_DELAY_MAX_S", 5.0)
+    delay_min_seconds: float = 2.0
+    delay_max_seconds: float = 5.0
 
     # Số lần thử lại khi một bước (login/scrape) gặp lỗi tạm thời.
-    max_retries: int = _env_int("CKADE_MAX_RETRIES", 2)
+    max_retries: int = 2
 
     # Giới hạn số MST xử lý trong một lần chạy (0 = không giới hạn).
     # Hữu ích khi chạy trên GitHub Actions có giới hạn thời gian job.
-    max_mst_per_run: int = _env_int("CKADE_MAX_MST_PER_RUN", 0)
+    max_mst_per_run: int = 0
 
     # Thư mục lưu ảnh chụp màn hình khi lỗi, để debug.
-    error_screenshot_dir: Path = Path(
-        os.environ.get("CKADE_ERROR_SCREENSHOT_DIR", str(DATA_DIR / "error_screenshots"))
-    )
+    error_screenshot_dir: Path = DATA_DIR / "error_screenshots"
 
 
 def get_settings() -> Settings:
-    return Settings()
+    """Đọc cấu hình từ biến môi trường / .env TẠI THỜI ĐIỂM GỌI (không phải import)."""
+    return Settings(
+        base_url=os.environ.get("CKADE_BASE_URL", "https://covcci.com.vn"),
+        mst_input_path=Path(os.environ.get("CKADE_MST_INPUT", str(DATA_DIR / "mst_input.csv"))),
+        output_xlsx_path=Path(
+            os.environ.get("CKADE_OUTPUT_XLSX", str(OUTPUT_DIR / "covcci_data.xlsx"))
+        ),
+        headless=_env_bool("CKADE_HEADLESS", True),
+        browser_timeout_ms=_env_int("CKADE_BROWSER_TIMEOUT_MS", 20_000),
+        delay_min_seconds=_env_float("CKADE_DELAY_MIN_S", 2.0),
+        delay_max_seconds=_env_float("CKADE_DELAY_MAX_S", 5.0),
+        max_retries=_env_int("CKADE_MAX_RETRIES", 2),
+        max_mst_per_run=_env_int("CKADE_MAX_MST_PER_RUN", 0),
+        error_screenshot_dir=Path(
+            os.environ.get("CKADE_ERROR_SCREENSHOT_DIR", str(DATA_DIR / "error_screenshots"))
+        ),
+    )
