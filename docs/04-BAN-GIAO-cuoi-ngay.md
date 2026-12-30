@@ -65,11 +65,12 @@ lỗi về 100% → **nhân đôi số biến thể** (case khó hơn) → ghi l
 trong `docs/03-NANG-CAP-log.md`.
 
 ## 7. Còn treo (cần bạn hỗ trợ 1 lần)
-1. **Xác nhận selector trang thật**: cần bạn đăng nhập thử **1 tài khoản của
-   chính bạn / khách đã uỷ quyền** để chốt selector thật trong `login.py` +
-   `fields.py` (hiện suy từ video, đánh dấu CẦN XÁC NHẬN).
-2. **CAPTCHA**: chưa rõ cổng có CAPTCHA khi đăng nhập không. Nếu có, auto-login
-   bất khả thi → quay lại bán tự động. Cần 1 lần kiểm tra trên trang thật.
+1. ✅ **Trang Login đã xác nhận** (30-12): cổng chạy DotNetNuke/ASP.NET,
+   **KHÔNG có CAPTCHA**, selector login đã chốt trong `login.py`. Auto-login OK.
+2. ⏳ **Trang hồ sơ (sau đăng nhập) — còn chờ**: cần bạn gửi outerHTML trang
+   `/ho-so-chung-nhan-xuat-xu` (hoặc trang mở 1 hồ sơ) khi đã đăng nhập, để chốt
+   selector các FIELD thật (tên, địa chỉ, SĐT, email, người phụ trách C/O, danh
+   bạ liên hệ). Hiện phần này còn giả định — có thể không phải ExtJS.
 
 ## 8. Tình trạng tổng thể
 Bộ khung + logic trích xuất + xuất Excel + mô phỏng + đo accuracy: **hoàn chỉnh

@@ -102,18 +102,27 @@ def render_home_page() -> str:
 
 
 def render_login_page(fail: bool = False) -> str:
+    # Mô phỏng ĐÚNG cấu trúc DNN thật: id dnn_ctr_Login_Login_DNN_*, nút Login là
+    # thẻ <a> postback. KHÔNG có CAPTCHA (giống trang thật đã xác nhận).
     fail_html = (
-        '<div style="color:red">Đăng nhập thất bại. Mã số thuế không đúng hoặc không tồn tại.</div>'
+        '<div class="dnnFormMessage dnnFormValidationSummary">Đăng nhập không thành công. '
+        'Mã số thuế hoặc mật khẩu không đúng.</div>'
         if fail else ""
     )
-    return f"""<!doctype html><html lang="vi"><body>
+    return f"""<!doctype html><html lang="vi"><body id="Body">
 {fail_html}
-<form method="post" action="/login">
-  <input type="text" name="Username" id="txtUsername" placeholder="Username"/>
-  <input type="password" name="Password" id="txtPassword" placeholder="Password"/>
-  <button type="submit">Login</button>
+<form method="post" action="/Login?returnurl=%2fho-so-chung-nhan-xuat-xu" id="Form">
+  <div class="dnnFormItem">
+    <label for="dnn_ctr_Login_Login_DNN_txtUsername">Username:</label>
+    <input name="Username" type="text" id="dnn_ctr_Login_Login_DNN_txtUsername" autocomplete="off"/>
+  </div>
+  <div class="dnnFormItem">
+    <label for="dnn_ctr_Login_Login_DNN_txtPassword">Password:</label>
+    <input name="Password" type="password" id="dnn_ctr_Login_Login_DNN_txtPassword" autocomplete="off"/>
+  </div>
+  <a id="dnn_ctr_Login_Login_DNN_cmdLogin" title="Login" class="dnnPrimaryAction"
+     href="javascript:document.getElementById('Form').submit()">Login</a>
 </form>
-<a href="/">Quay lại</a>
 </body></html>"""
 
 
@@ -147,7 +156,7 @@ def render_profile_page(mst: str) -> str:
         tabs += '<div class="x-tab" onclick="showPanel(\'ds\')">Danh sách liên hệ</div>'
 
     return f"""<!doctype html><html lang="vi"><body>
-<nav><a href="/logout">Đăng xuất</a></nav>
+<nav><a href="/Logoff?returnurl=%2f" class="login">Đăng xuất</a></nav>
 <h1>Hồ sơ doanh nghiệp (MÔ PHỎNG)</h1>
 <div class="x-tab-bar">{tabs}</div>
 <div id="panel-tc" style="display:block">
@@ -206,7 +215,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self) -> None:  # noqa: N802
-        path = urlparse(self.path).path
+        path = urlparse(self.path).path.lower()  # chấp nhận cả /Login lẫn /login
         if path == "/":
             self._send(200, render_home_page())
         elif path == "/login":
@@ -217,7 +226,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send(302, "", location="/")
                 return
             self._send(200, render_profile_page(mst))
-        elif path == "/logout":
+        elif path in ("/logout", "/logoff"):
             raw = self.headers.get("Cookie", "")
             jar = cookies.SimpleCookie()
             jar.load(raw)
@@ -228,7 +237,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(404, "<h1>404</h1>")
 
     def do_POST(self) -> None:  # noqa: N802
-        path = urlparse(self.path).path
+        path = urlparse(self.path).path.lower()  # chấp nhận cả /Login lẫn /login
         if path != "/login":
             self._send(404, "<h1>404</h1>")
             return

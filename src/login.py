@@ -1,14 +1,16 @@
 """Đăng nhập COVCCI: Username = Password = MST (xem docs/01 mục 3).
 
-Tách làm 2 phần để test được phần quan trọng mà không cần site thật:
-  - `detect_login_result(page)` — PHÁN ĐOÁN đăng nhập thành/bại từ trạng thái
-    trang. Hàm thuần, test được bằng HTML giả.
-  - `login(page, mst, settings)` — luồng thao tác thật (goto/điền/bấm). Selector
-    đánh dấu CẦN XÁC NHẬN vì suy từ video; phần phán đoán kết quả dùng lại
-    detect_login_result.
+✅ ĐÃ XÁC NHẬN trên trang thật (29-12, từ outerHTML trang /Login):
+  - Cổng chạy DotNetNuke (DNN) / ASP.NET WebForms — KHÔNG phải ExtJS.
+  - KHÔNG CÓ CAPTCHA ở form đăng nhập → auto-login khả thi.
+  - Selector cố định (id DNN), xem hằng số bên dưới.
+  - Nút "Login" là thẻ <a> chạy postback (__doPostBack), click vào là được.
+  - Đăng nhập thành công: header đổi link sang "Đăng xuất/Logoff" và trang rời
+    khỏi /Login (điều hướng về returnurl = hệ thống hồ sơ C/O).
 
-⚠️ Trước khi chạy thật cần kiểm tra cổng có CAPTCHA không (docs/02 mục J câu 3).
-Nếu có CAPTCHA, auto-login bất khả thi → quay lại Phương án A (bán tự động).
+Tách 2 phần để test không cần site thật:
+  - `detect_login_result(page)` — phán đoán thành/bại từ text trang (test bằng HTML giả).
+  - `login(page, mst, settings)` — luồng thao tác thật.
 """
 from __future__ import annotations
 
@@ -17,16 +19,27 @@ from src.utils import get_logger, random_delay
 
 logger = get_logger(__name__)
 
-# --- Selector/text CẦN XÁC NHẬN trên trang thật ----------------------------
-LOGIN_BUTTON_TEXT = "Đăng nhập"  # nút mở form login ở trang chủ
-USERNAME_INPUT_SELECTOR = 'input[name="Username" i], input[placeholder*="Username" i], input[id*="Username" i]'
-PASSWORD_INPUT_SELECTOR = 'input[type="password"], input[name="Password" i], input[id*="Password" i]'
-SUBMIT_BUTTON_SELECTOR = 'button:has-text("Login"), input[type="submit"], button[type="submit"]'
-LOGOUT_TEXT = "Đăng xuất"
+# --- Selector ĐÃ XÁC NHẬN trên trang /Login thật (DNN) ----------------------
+# Đường dẫn trang đăng nhập; returnurl đưa thẳng vào hệ thống hồ sơ C/O sau khi vào.
+LOGIN_PATH = "/Login?returnurl=%2fho-so-chung-nhan-xuat-xu"
+USERNAME_INPUT_SELECTOR = "#dnn_ctr_Login_Login_DNN_txtUsername"
+PASSWORD_INPUT_SELECTOR = "#dnn_ctr_Login_Login_DNN_txtPassword"
+LOGIN_BUTTON_SELECTOR = "#dnn_ctr_Login_Login_DNN_cmdLogin"  # thẻ <a> postback
+# Dự phòng nếu id đổi (DNN có thể đổi tiền tố container): bắt theo đuôi id.
+USERNAME_INPUT_FALLBACK = 'input[id$="txtUsername"], input[name$="txtUsername"]'
+PASSWORD_INPUT_FALLBACK = 'input[type="password"][id$="txtPassword"], input[type="password"]'
+LOGIN_BUTTON_FALLBACK = 'a[id$="cmdLogin"], a[title="Login"]'
+# Sau đăng nhập, link đăng xuất của DNN có href chứa "Logoff".
+LOGOUT_SELECTOR = 'a[href*="Logoff" i], a[href*="Logoff"]'
 
-# Dấu hiệu nhận biết kết quả (CẦN XÁC NHẬN text chính xác của cổng):
-LOGIN_FAIL_TEXTS = ("login failed", "đăng nhập thất bại", "sai", "không đúng", "fail")
-LOGIN_SUCCESS_MARKERS = ("đăng xuất", "logout", "quản lý hồ sơ", "hồ sơ doanh nghiệp")
+# Dấu hiệu nhận biết kết quả qua text trang.
+LOGIN_FAIL_TEXTS = (
+    "login failed", "đăng nhập không thành công", "đăng nhập thất bại",
+    "tên đăng nhập hoặc mật khẩu", "không đúng", "sai mật khẩu",
+)
+LOGIN_SUCCESS_MARKERS = (
+    "đăng xuất", "logoff", "vào hệ thống", "quản lý hồ sơ", "hồ sơ doanh nghiệp",
+)
 
 
 class LoginResult:
@@ -64,50 +77,81 @@ def detect_login_result(page: "object") -> LoginResult:
     return LoginResult(False, "unknown")
 
 
+def _fill_first(page: "object", primary: str, fallback: str, value: str) -> None:
+    """Điền vào selector chính; nếu không có thì thử fallback."""
+    try:
+        if page.locator(primary).count() > 0:  # type: ignore[attr-defined]
+            page.fill(primary, value)  # type: ignore[attr-defined]
+            return
+    except Exception:  # noqa: BLE001
+        pass
+    page.fill(fallback, value)  # type: ignore[attr-defined]
+
+
+def _click_first(page: "object", primary: str, fallback: str) -> None:
+    try:
+        if page.locator(primary).count() > 0:  # type: ignore[attr-defined]
+            page.click(primary)  # type: ignore[attr-defined]
+            return
+    except Exception:  # noqa: BLE001
+        pass
+    page.click(fallback)  # type: ignore[attr-defined]
+
+
 def login(page: "object", mst: str, settings: Settings) -> LoginResult:
     """Đăng nhập với Username=Password=MST rồi phán đoán kết quả.
 
     Trả về LoginResult(ok=False, reason='login_fail') khi sai MST — trường hợp
     BÌNH THƯỜNG, vòng lặp main sẽ bỏ qua và sang MST kế (đúng ý 'có thể lỗi').
     """
-    page.goto(settings.base_url, wait_until="domcontentloaded")  # type: ignore[attr-defined]
+    login_url = settings.base_url.rstrip("/") + LOGIN_PATH
+    page.goto(login_url, wait_until="domcontentloaded")  # type: ignore[attr-defined]
 
-    # Mở form login nếu cần (một số trang form đã hiện sẵn).
+    # Điền Username = Password = MST (selector DNN đã xác nhận, có fallback).
+    _fill_first(page, USERNAME_INPUT_SELECTOR, USERNAME_INPUT_FALLBACK, mst)
+    _fill_first(page, PASSWORD_INPUT_SELECTOR, PASSWORD_INPUT_FALLBACK, mst)
+
+    # Bấm nút Login (thẻ <a> postback). Fallback: Enter trong ô mật khẩu.
     try:
-        btn = page.get_by_text(LOGIN_BUTTON_TEXT, exact=False)  # type: ignore[attr-defined]
-        if btn.count() > 0:
-            btn.first.click()
+        _click_first(page, LOGIN_BUTTON_SELECTOR, LOGIN_BUTTON_FALLBACK)
     except Exception:  # noqa: BLE001
-        pass  # form có thể đã hiện sẵn
+        try:
+            page.press(PASSWORD_INPUT_SELECTOR, "Enter")  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            page.keyboard.press("Enter")  # type: ignore[attr-defined]
 
-    # Điền Username = Password = MST.
-    page.fill(USERNAME_INPUT_SELECTOR, mst)  # type: ignore[attr-defined]
-    page.fill(PASSWORD_INPUT_SELECTOR, mst)  # type: ignore[attr-defined]
-
-    # Bấm đăng nhập.
-    try:
-        page.click(SUBMIT_BUTTON_SELECTOR)  # type: ignore[attr-defined]
-    except Exception:  # noqa: BLE001
-        page.keyboard.press("Enter")  # type: ignore[attr-defined]
-
-    # Chờ trang phản hồi (điều hướng hoặc hiện thông báo).
+    # Chờ trang phản hồi (postback DNN điều hướng hoặc hiện lỗi).
     try:
         page.wait_for_load_state("networkidle", timeout=settings.browser_timeout_ms)  # type: ignore[attr-defined]
     except Exception:  # noqa: BLE001
         pass
     random_delay(0.5, 1.0)
 
+    # Ưu tiên tín hiệu URL: còn ở /Login = chưa vào được.
+    try:
+        url = (page.url or "").lower()  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001
+        url = ""
     result = detect_login_result(page)
+    if not result.ok and url and "/login" not in url:
+        # Đã rời khỏi trang login mà text chưa khớp marker -> vẫn coi là vào được.
+        result = LoginResult(True)
+    if result.ok and "/login" in url:
+        # Vẫn kẹt ở trang login -> thực chất là thất bại.
+        result = LoginResult(False, "login_fail")
+
     logger.info("MST %s: đăng nhập %s", mst, "OK" if result.ok else f"thất bại ({result.reason})")
     return result
 
 
 def logout(page: "object") -> None:
-    """Đăng xuất để sẵn sàng cho MST kế tiếp."""
+    """Đăng xuất để sẵn sàng cho MST kế tiếp (link DNN có href chứa 'Logoff')."""
     try:
-        link = page.get_by_text(LOGOUT_TEXT, exact=False)  # type: ignore[attr-defined]
+        link = page.locator(LOGOUT_SELECTOR)  # type: ignore[attr-defined]
         if link.count() > 0:
             link.first.click()
             page.wait_for_load_state("domcontentloaded")  # type: ignore[attr-defined]
+            return
     except Exception:  # noqa: BLE001
-        logger.warning("Không tìm thấy nút Đăng xuất — có thể cần xác nhận lại selector.")
+        pass
+    logger.warning("Không tìm thấy link Đăng xuất (Logoff) — bỏ qua, phiên sẽ hết hạn tự nhiên.")
