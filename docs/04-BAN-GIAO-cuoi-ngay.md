@@ -30,7 +30,7 @@ Playwright. Phương án C (GitHub Actions) giữ trong repo nhưng tắt, làm 
   logout → Excel. Có case cố ý `login_fail`.
 - **Ma trận accuracy** (`tests/mock_covcci/variants.py` + `scripts/accuracy_report.py`):
   nhiều biến thể hồ sơ giả có đáp án biết trước; chấm **% chính xác** theo field.
-  Hiện: **100%** _(số biến thể sẽ tăng theo cấp số nhân qua vòng tự nâng cấp — xem mục 6)_.
+  Hiện: **100% trên 12 biến thể** (29/29 test), bám đúng cấu trúc thật Ext.Net.
 
 ## 4. Cách chạy
 
@@ -67,12 +67,18 @@ trong `docs/03-NANG-CAP-log.md`.
 ## 7. Còn treo (cần bạn hỗ trợ 1 lần)
 1. ✅ **Trang Login đã xác nhận** (30-12): cổng chạy DotNetNuke/ASP.NET,
    **KHÔNG có CAPTCHA**, selector login đã chốt trong `login.py`. Auto-login OK.
-2. ⏳ **Trang hồ sơ (sau đăng nhập) — còn chờ**: cần bạn gửi outerHTML trang
-   `/ho-so-chung-nhan-xuat-xu` (hoặc trang mở 1 hồ sơ) khi đã đăng nhập, để chốt
-   selector các FIELD thật (tên, địa chỉ, SĐT, email, người phụ trách C/O, danh
-   bạ liên hệ). Hiện phần này còn giả định — có thể không phải ExtJS.
+2. ✅ **Trang hồ sơ đã xác nhận** (30-12): bạn tự đăng nhập tài khoản của mình
+   rồi gửi outerHTML. Cổng là **DNN/ASP.NET + Ext.Net (ExtJS 4.x)**. Đã chốt
+   selector THẬT trong `fields.py`/`scrape.py`: field đơn đọc value
+   `input[id$="<suffix>-inputEl"]` (khớp hậu tố, không phụ thuộc tiền tố module;
+   PIC = `txtContactPerson/Phone/Email`); lưới danh bạ (lãnh đạo ký, NV làm thủ
+   tục C/O, cơ sở SX...) đọc qua **Ext store** — không cần bấm qua từng tab.
+   → **Không còn gì treo về mặt kỹ thuật.**
 
 ## 8. Tình trạng tổng thể
-Bộ khung + logic trích xuất + xuất Excel + mô phỏng + đo accuracy: **hoàn chỉnh
-và đã kiểm thử**. Chỉ còn "đổ bê tông" phần DOM đăng nhập thật sau khi xác nhận
-selector/CAPTCHA (mục 7). Khi có danh sách hợp lệ, chỉ việc thay input là chạy.
+Bộ khung + logic trích xuất (login + field + danh bạ) + xuất Excel + mô phỏng +
+đo accuracy: **hoàn chỉnh và đã kiểm thử trên cấu trúc THẬT** (DNN/ASP.NET +
+Ext.Net). Cả trang Login lẫn trang hồ sơ đều đã xác nhận selector; không còn
+phần nào "giả định". Việc còn lại thuần về **VẬN HÀNH**: chạy trên máy bạn với
+**tài khoản của chính bạn / khách đã uỷ quyền** (mục 5), đưa danh sách MST hợp
+lệ vào `data/mst_input.csv` → thu được Excel (sheet `TongHop` + `DanhBa_PIC`).

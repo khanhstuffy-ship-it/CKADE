@@ -36,9 +36,12 @@ def score() -> tuple[float, list[str]]:
         if exe:
             kwargs["executable_path"] = exe
         browser = pw.chromium.launch(**kwargs)
-        page = browser.new_page()
 
         for v in variants:
+            # Mỗi biến thể một page MỚI: tránh rò rỉ window.Ext giữa các biến thể
+            # (set_content không reset JS context trên cùng một page). Trang thật
+            # cũng là một lần điều hướng riêng cho mỗi công ty.
+            page = browser.new_page()
             page.set_content(v.html)
             prof = scrape_profile(page, mst="0000000000")
             vpoints = 0
@@ -72,6 +75,7 @@ def score() -> tuple[float, list[str]]:
             details.append(f"[{mark}] {v.id:<22} {vgot}/{vpoints} ({pct:.0f}%)")
             for m in misses:
                 details.append(f"        - {m}")
+            page.close()
 
         browser.close()
 

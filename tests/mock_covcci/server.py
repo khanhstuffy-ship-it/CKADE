@@ -5,17 +5,34 @@ CKADE mà không đụng tới site thật hay tài khoản của bất kỳ ai 
 Toàn bộ dữ liệu bên dưới là BỊA, đặt tên "Mô Phỏng" cho rõ ràng là dữ liệu test,
 mã số thuế dùng dải 00000000xx giống data/mst_input.example.csv.
 
-Cấu trúc HTML mô phỏng đúng pattern ExtJS đã được xác nhận bằng test thật
-(tests/test_scrape.py::MOCK_PROFILE_HTML) — tái dùng y hệt class/selector đó.
+GEN 8: trang hồ sơ mô phỏng ĐÚNG cấu trúc thật (DNN/ASP.NET + Ext.Net) — field
+đơn là <input id="...<suffix>-inputEl">, dữ liệu lưới nằm trong Ext store đọc qua
+window.Ext — tái dùng tests/mock_covcci/_builders.py (dùng chung với ma trận biến
+thể để không lệch cấu trúc).
 """
 from __future__ import annotations
 
-import html
 import secrets
 import threading
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+
+from src.fields import (
+    FIELD_ADDRESS,
+    FIELD_BUSINESS_LINES,
+    FIELD_CO_EMAIL,
+    FIELD_CO_NAME,
+    FIELD_CO_PHONE,
+    FIELD_COMPANY_NAME_VI,
+    FIELD_EMAIL,
+    FIELD_PHONE,
+    FIELD_TAX_CODE,
+)
+from tests.mock_covcci._builders import ext_store_script, field_input
+
+# Tiền tố module kiểu Ext.Net/DNN trên trang thật (đổi theo tài khoản).
+_PFX = "dnn_ctr511_ViewInfomation_ctl48_"
 
 # ---------------------------------------------------------------------------
 # Dữ liệu giả lập — KHÔNG phải công ty/MST thật
@@ -39,8 +56,8 @@ FAKE_COMPANIES: dict[str, dict] = {
              "phone": "0912000012", "email": "b@mophongmot.test"},
         ],
         "production": {"name": "Cơ sở SX Mô Phỏng 1", "address": "KCN Demo",
-                        "manager": "Phạm Thị Mô Phỏng C", "phone": "0912000013",
-                        "email": "c@mophongmot.test"},
+                       "manager": "Phạm Thị Mô Phỏng C", "phone": "0912000013",
+                       "email": "c@mophongmot.test"},
     },
     "0000000002": {
         "name": "Công ty CP Mô Phỏng Hai (DỮ LIỆU GIẢ)",
@@ -48,7 +65,7 @@ FAKE_COMPANIES: dict[str, dict] = {
         "phone": "02812340002",
         "email": "",  # cố ý để trống — kiểm tra field thiếu vẫn chạy ổn
         "co_name": "", "co_phone": "", "co_email": "", "business_lines": "",
-        "contacts_tab1": [],  # grid có header nhưng 0 dòng dữ liệu
+        "contacts_tab1": [],  # store tồn tại nhưng 0 dòng dữ liệu
         "contacts_tab2": None,
         "production": None,
     },
@@ -77,21 +94,9 @@ DEMO_MST_LIST: list[str] = ["0000000001", "0000000002", "0000000003", "000000000
 SESSIONS: dict[str, str] = {}  # token -> mst
 
 
-def _esc(v: object) -> str:
-    return html.escape(str(v or ""))
-
-
-def _field(label: str, value: str) -> str:
-    return f"<div><label>{_esc(label)}</label><input value=\"{_esc(value)}\"/></div>"
-
-
-def _grid(headers: list[str], rows: list[list[str]]) -> str:
-    head = "".join(f'<span class="x-column-header-text">{_esc(h)}</span>' for h in headers)
-    body = ""
-    for row in rows:
-        cells = "".join(f'<div class="x-grid-cell-inner">{_esc(c)}</div>' for c in row)
-        body += f'<div class="x-grid-data-row">{cells}</div>'
-    return f'<div class="x-grid">{head}{body}</div>'
+def _person_row(r: dict) -> dict:
+    """Đổi dòng danh bạ (role/name/phone/email) -> bản ghi Ext store (khóa thật)."""
+    return {"Position": r["role"], "FullName": r["name"], "Tel": r["phone"], "Email": r["email"]}
 
 
 def render_home_page() -> str:
@@ -128,63 +133,46 @@ def render_login_page(fail: bool = False) -> str:
 
 def render_profile_page(mst: str) -> str:
     c = FAKE_COMPANIES[mst]
-    has_tab2 = bool(c["contacts_tab2"] is not None or c["production"] is not None)
 
-    grid1 = _grid(
-        ["Chức vụ", "Họ và tên", "Điện thoại", "Email"],
-        [[r["role"], r["name"], r["phone"], r["email"]] for r in c["contacts_tab1"]],
+    singles = (
+        field_input(FIELD_COMPANY_NAME_VI, c["name"], _PFX)
+        + field_input(FIELD_TAX_CODE, mst, _PFX)
+        + field_input(FIELD_ADDRESS, c["address"], _PFX)
+        + field_input(FIELD_PHONE, c["phone"], _PFX)
+        + field_input(FIELD_EMAIL, c["email"], _PFX)
+        # PIC + ngành nghề dùng id trần giống trang thật.
+        + field_input(FIELD_CO_NAME, c["co_name"])
+        + field_input(FIELD_CO_PHONE, c["co_phone"])
+        + field_input(FIELD_CO_EMAIL, c["co_email"])
+        + field_input(FIELD_BUSINESS_LINES, c["business_lines"], textarea=True)
     )
-    panel_ds = ""
-    if has_tab2:
-        grid2 = ""
-        if c["contacts_tab2"]:
-            grid2 = _grid(
-                ["Chức vụ", "Họ và tên", "Điện thoại", "Email"],
-                [[r["role"], r["name"], r["phone"], r["email"]] for r in c["contacts_tab2"]],
-            )
-        grid_prod = ""
-        if c["production"]:
-            p = c["production"]
-            grid_prod = _grid(
-                ["Tên", "Địa chỉ", "Người phụ trách", "Điện thoại", "Email"],
-                [[p["name"], p["address"], p["manager"], p["phone"], p["email"]]],
-            )
-        panel_ds = f'<div id="panel-ds" style="display:none">{grid2}{grid_prod}</div>'
 
-    tabs = '<div class="x-tab" onclick="showPanel(\'tc\')">Thông tin chung</div>'
-    if has_tab2:
-        tabs += '<div class="x-tab" onclick="showPanel(\'ds\')">Danh sách liên hệ</div>'
+    stores: list[dict] = []
+    if c["contacts_tab1"] is not None:
+        stores.append({
+            "storeId": _PFX + "strPerson1", "title": "Lãnh đạo, cán bộ được phép ký hồ sơ",
+            "rows": [_person_row(r) for r in c["contacts_tab1"]],
+        })
+    if c["contacts_tab2"]:
+        stores.append({
+            "storeId": _PFX + "strPerson2", "title": "Danh sách nhân viên đi làm thủ tục",
+            "rows": [_person_row(r) for r in c["contacts_tab2"]],
+        })
+    if c["production"]:
+        p = c["production"]
+        stores.append({
+            "storeId": _PFX + "strProductionFacility1", "title": "Cơ sở sản xuất",
+            "rows": [{"Name": p["name"], "Address": p["address"],
+                      "ContactPerson": p["manager"], "Tel": p["phone"], "Email": p["email"]}],
+        })
 
     return f"""<!doctype html><html lang="vi"><body>
 <nav><a href="/Logoff?returnurl=%2f" class="login">Đăng xuất</a></nav>
 <h1>Hồ sơ doanh nghiệp (MÔ PHỎNG)</h1>
-<div class="x-tab-bar">{tabs}</div>
-<div id="panel-tc" style="display:block">
-  <input id="form_txtName_Vi_{_esc(mst)}" value="{_esc(c['name'])}"/>
-  <fieldset>
-    <legend>Thông tin chung</legend>
-    {_field("Mã số thuế", mst)}
-    {_field("Địa chỉ", c["address"])}
-    {_field("Điện thoại", c["phone"])}
-    {_field("Email", c["email"])}
-  </fieldset>
-  <fieldset>
-    <legend>Thông tin người phụ trách C/O</legend>
-    {_field("Tên người phụ trách C/O", c["co_name"])}
-    {_field("ĐT người phụ trách C/O", c["co_phone"])}
-    {_field("Email người phụ trách C/O", c["co_email"])}
-  </fieldset>
-  {_field("Ngành nghề kinh doanh", c["business_lines"])}
-  {grid1}
+<div id="profile-info">
+{singles}
 </div>
-{panel_ds}
-<script>
-function showPanel(id){{
-  document.getElementById('panel-tc').style.display = (id==='tc') ? 'block':'none';
-  var ds = document.getElementById('panel-ds');
-  if (ds) ds.style.display = (id==='ds') ? 'block':'none';
-}}
-</script>
+{ext_store_script(stores)}
 </body></html>"""
 
 

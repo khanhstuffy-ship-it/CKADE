@@ -1,22 +1,27 @@
 """Cào dữ liệu hồ sơ doanh nghiệp đã đăng nhập (xem docs/01 mục 3-5, docs/02 mục E-F).
 
-Cách tiếp cận: port lại logic cào từ reference-extension (popup.js > scanPage)
-sang Playwright bằng `page.evaluate(...)` — tức là chạy đúng đoạn JS duyệt DOM
-NGAY TRONG trang (giống hệt cách extension dùng executeScript), vừa nhanh vừa
-giữ nguyên hành vi đã kiểm chứng của extension.
+GEN 8 — bám cấu trúc THẬT (DNN/ASP.NET + Ext.Net), xem src/fields.py:
 
-Mỗi hàm trích xuất là MỘT đơn vị độc lập, test riêng được bằng HTML giả mô
-phỏng ExtJS (xem tests/test_scrape.py) — "bóc tách từng phần". scrape_profile()
-ở cuối chỉ ráp các phần đó lại.
+  1. FIELD ĐƠN (thông tin công ty + PIC + đại diện pháp luật): đọc trực tiếp
+     value của <input>/<textarea> theo hậu tố id "<Suffix>-inputEl". Không phụ
+     thuộc runtime Ext, nên đây là phần CHẮC CHẮN nhất — và cũng là ~90% giá trị
+     (đặc biệt là PIC: người phụ trách C/O).
 
-⚠️ Phần CẦN XÁC NHẬN khi có quyền truy cập thật: điều hướng qua các TAB phụ
-(ExtJS tab bar) — selector tab suy từ video mờ, đánh dấu rõ bên dưới.
+  2. LƯỚI danh bạ (lãnh đạo ký hồ sơ, NV làm thủ tục C/O, cơ sở SX...): dữ liệu
+     nằm trong Ext store `proxy:{data:[...]}`, KHÔNG ở DOM khi tab chưa mở. Đọc
+     qua runtime Ext (ComponentQuery + StoreManager) trong một lần page.evaluate
+     → lấy được MỌI lưới mà không cần bấm qua từng tab. Nếu trang không có Ext
+     (hiếm), trả về rỗng thay vì đoán sai.
+
+Mỗi hàm trích xuất là một đơn vị độc lập, test riêng được bằng HTML giả mô phỏng
+đúng cấu trúc trên (xem tests/mock_covcci/_builders.py, tests/test_scrape.py).
+scrape_profile() ở cuối chỉ ráp các phần lại.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from src.fields import FIELD_COMPANY_NAME_VI_INPUT_ID_CONTAINS
+from src import fields
 from src.utils import get_logger
 
 logger = get_logger(__name__)
@@ -27,7 +32,7 @@ logger = get_logger(__name__)
 # ---------------------------------------------------------------------------
 @dataclass
 class Contact:
-    """Một dòng trong sheet 'LienHe' (xem docs/02 mục H)."""
+    """Một dòng trong sheet 'DanhBa_PIC' (xem docs/02 mục H)."""
 
     mst: str
     company: str = ""
@@ -55,250 +60,186 @@ class CompanyProfile:
 
 
 # ---------------------------------------------------------------------------
-# PHẦN 1a — đọc tên tiếng Việt (input có id chứa txtName_Vi)
+# PHẦN 1 — đọc field đơn theo hậu tố id ("<suffix>-inputEl")
 # ---------------------------------------------------------------------------
-_JS_READ_INPUT_BY_ID_CONTAINS = r"""
-(substr) => {
-  const clean = v => String(v||"").replace(/\s+/g," ").trim();
-  const el = [...document.querySelectorAll('input')].find(x => (x.id||"").includes(substr));
-  return el ? clean(el.value) : "";
+_JS_READ_FIELD_BY_ID_SUFFIX = r"""
+(suffix) => {
+  const clean = v => String(v==null ? "" : v).replace(/\s+/g," ").trim();
+  // Ext.Net render field thành <input|textarea id="...<suffix>-inputEl">.
+  let el = document.querySelector(
+    `input[id$="${suffix}-inputEl"], textarea[id$="${suffix}-inputEl"]`);
+  // Dự phòng: vài field id trần (không hậu tố -inputEl).
+  if (!el) el = document.querySelector(`input[id$="${suffix}"], textarea[id$="${suffix}"]`);
+  if (!el) return "";
+  // textarea & input đều có .value trong DOM; fallback sang textContent.
+  return clean(el.value != null && el.value !== "" ? el.value : el.textContent);
 }
 """
 
 
-def read_company_name_vi(page: "object") -> str:
-    """Tên tiếng Việt của công ty — ô input[id*='txtName_Vi'] (ổn định nhất)."""
-    return page.evaluate(_JS_READ_INPUT_BY_ID_CONTAINS, FIELD_COMPANY_NAME_VI_INPUT_ID_CONTAINS)  # type: ignore[attr-defined]
+def read_field(page: "object", suffix: str) -> str:
+    """Giá trị của field đơn có id kết thúc bằng `<suffix>-inputEl` (rỗng nếu không có)."""
+    return page.evaluate(_JS_READ_FIELD_BY_ID_SUFFIX, suffix)  # type: ignore[attr-defined]
 
 
 # ---------------------------------------------------------------------------
-# PHẦN 1b — đọc value của input theo nhãn (label), có thể giới hạn trong 1 section
-# Port từ popup.js > inputValueByLabel + sectionByTitle.
+# PHẦN 2 — đọc dữ liệu mọi lưới danh bạ qua Ext store
 # ---------------------------------------------------------------------------
-_JS_READ_VALUE_BY_LABEL = r"""
-(args) => {
-  const {labels, sectionTitle} = args;
-  const clean = v => String(v||"").replace(/\s+/g," ").trim();
-  const key = v => clean(v).toLowerCase();
-  function sectionByTitle(title){
-    const wanted = key(title);
-    const legends = [...document.querySelectorAll('legend')];
-    const legend = legends.find(x => key(x.innerText) === wanted);
-    if (legend) return legend.parentElement;
-    const any = [...document.querySelectorAll('*')].find(
-      x => x.children.length < 3 && key(x.innerText) === wanted);
-    return any ? any.parentElement : document;
-  }
-  function inputValueByLabel(label, root){
-    const wanted = key(label).replace(/:$/,'');
-    const nodes = [...root.querySelectorAll('*')].filter(
-      el => el.children.length < 4
-        && !el.closest('.x-grid')            // header/ô cột lưới KHÔNG phải nhãn field
-        && key(el.textContent).replace(/:$/,'') === wanted);
-    for (const node of nodes){
-      if (node.htmlFor){
-        const linked = document.getElementById(node.htmlFor);
-        if (linked) return clean(linked.value);
-      }
-      if (node.matches && node.matches('label') && node.querySelector('input'))
-        return clean(node.querySelector('input').value);
-      let cur = node;
-      for (let i=0; i<4 && cur; i++, cur=cur.parentElement){
-        const direct = cur.querySelector('input:not([type="hidden"])');
-        if (direct) return clean(direct.value);
-        const sib = cur.nextElementSibling;
-        const next = sib ? sib.querySelector('input:not([type="hidden"])') : null;
-        if (next) return clean(next.value);
-      }
-    }
-    return "";
-  }
-  const root = sectionTitle ? sectionByTitle(sectionTitle) : document;
-  for (const lb of labels){
-    const v = inputValueByLabel(lb, root);
-    if (v) return v;
-  }
-  return "";
-}
-"""
-
-
-def read_value_by_label(
-    page: "object", labels: tuple[str, ...], section_title: str | None = None
-) -> str:
-    """Giá trị input gần nhãn `labels` (thử lần lượt), tuỳ chọn giới hạn trong section."""
-    return page.evaluate(  # type: ignore[attr-defined]
-        _JS_READ_VALUE_BY_LABEL,
-        {"labels": list(labels), "sectionTitle": section_title},
-    )
-
-
-# ---------------------------------------------------------------------------
-# PHẦN 1c — cào mọi bảng .x-grid trên tab đang mở
-# Port từ popup.js > scanPage (phần vòng lặp .x-grid).
-# ---------------------------------------------------------------------------
-_JS_SCRAPE_GRIDS = r"""
+# Trả về list[{storeId, title, rows:[{...}]}], hoặc null nếu trang không có Ext.
+_JS_SCRAPE_STORES = r"""
 () => {
-  const clean = v => String(v||"").replace(/\s+/g," ").trim();
-  const key = v => clean(v).toLowerCase();
-  const find = (h,w) => h.findIndex(x => w.some(y => x.includes(y)));
+  if (!window.Ext) return null;              // không có runtime Ext -> báo hiệu
+  const clean = v => String(v==null ? "" : v).replace(/\s+/g," ").trim();
   const out = [];
-  for (const grid of document.querySelectorAll('.x-grid')){
-    const h = [...grid.querySelectorAll('.x-column-header-text')].map(c => key(c.innerText));
-    const role    = find(h, ['chức vụ','phòng','công ty/nghề nghiệp','nghề nghiệp']);
-    const name    = find(h, ['họ và tên','họ tên']);
-    const gridCo  = find(h, ['tên']);
-    const manager = find(h, ['phụ trách']);
-    const phone   = find(h, ['điện thoại','số điện thoại']);
-    const email   = find(h, ['email','e-mail']);
-    if (email < 0 && phone < 0 && name < 0) continue;
-    const isProduction = gridCo >= 0 && email >= 0
-      && h.some(x => x.includes('địa chỉ')) && h.some(x => x.includes('phụ trách'));
-    for (const row of grid.querySelectorAll('.x-grid-data-row')){
-      const c = [...row.querySelectorAll('.x-grid-cell-inner')].map(x => clean(x.innerText));
-      const item = {
-        role:    role < 0 ? '' : (c[role] || ''),
-        name:    name >= 0 ? (c[name] || '') : (manager >= 0 ? (c[manager] || '') : ''),
-        phone:   phone < 0 ? '' : (c[phone] || ''),
-        email:   email < 0 ? '' : (c[email] || ''),
-        company: (isProduction && gridCo >= 0) ? (c[gridCo] || '') : ''
-      };
-      if (item.name || item.phone || item.email) out.push(item);
+  const seen = new Set();
+  const push = (storeId, title, store) => {
+    if (!store) return;
+    const sid = storeId || "";
+    if (sid && seen.has(sid)) return;
+    if (sid) seen.add(sid);
+    const rows = [];
+    try { store.each(r => rows.push((r && r.data) ? r.data : r)); } catch (e) {}
+    out.push({ storeId: sid, title: clean(title), rows });
+  };
+  // 2a) Qua các grid đã dựng (kể cả tab chưa render, vì component vẫn tồn tại).
+  try {
+    const q = (Ext.ComponentQuery && Ext.ComponentQuery.query)
+      ? (Ext.ComponentQuery.query('grid') || []) : [];
+    for (const g of q) {
+      let title = "";
+      try {
+        const fs = g.up && g.up('fieldset');
+        if (fs) title = fs.title || (fs.getTitle && fs.getTitle()) || "";
+      } catch (e) {}
+      const st = g.getStore ? g.getStore() : null;
+      push(st ? (st.storeId || "") : "", title, st);
     }
-  }
+  } catch (e) {}
+  // 2b) Qua StoreManager: mọi store đã đăng ký (an toàn kép).
+  try {
+    const sm = Ext.data && Ext.data.StoreManager;
+    let items = [];
+    if (sm) {
+      if (sm.items) items = sm.items;
+      else if (sm.getRange) items = sm.getRange() || [];
+      else if (sm.each) sm.each(s => items.push(s));
+    }
+    for (const st of items) push(st ? (st.storeId || "") : "", "", st);
+  } catch (e) {}
   return out;
 }
 """
 
 
+def _pick(record: dict, keys: tuple[str, ...]) -> str:
+    """Lấy giá trị đầu tiên khác rỗng theo danh sách khóa (không phân biệt hoa/thường)."""
+    low = {str(k).lower(): v for k, v in record.items()}
+    for k in keys:
+        v = low.get(k.lower())
+        if v not in (None, ""):
+            return str(v).replace("\xa0", " ").strip()
+    return ""
+
+
+def _record_to_contact(record: dict, mst: str, default_company: str) -> Contact:
+    """Đổi một bản ghi store thành Contact.
+
+    - Store "người": có FullName -> name=FullName, company=công ty hồ sơ.
+    - Store "cơ sở SX"/chi nhánh: không có FullName -> name=người phụ trách,
+      company=tên cơ sở (lấy theo từng dòng).
+    """
+    name = _pick(record, fields.PERSON_KEY_NAME)
+    company = default_company
+    if not name:
+        name = _pick(record, fields.FACILITY_KEY_CONTACT)
+        comp = _pick(record, fields.FACILITY_KEY_COMPANY)
+        if comp:
+            company = comp
+    return Contact(
+        mst=mst,
+        company=company,
+        role=_pick(record, fields.PERSON_KEY_ROLE),
+        name=name,
+        phone=_pick(record, fields.PERSON_KEY_PHONE),
+        email=_pick(record, fields.PERSON_KEY_EMAIL),
+    )
+
+
+def _is_contact_store(store: dict) -> bool:
+    """Store này có phải danh bạ nhân sự/cơ sở không (bỏ qua store dropdown tỉnh/giới tính...)."""
+    sid = str(store.get("storeId", ""))
+    if any(sid.endswith(suf) for suf in fields.CONTACT_STORE_SUFFIXES):
+        return True
+    # storeId lạ: chỉ nhận khi rõ ràng chứa người (có khóa FullName).
+    for rec in store.get("rows", []) or []:
+        if any(str(k).lower() == "fullname" for k in rec.keys()):
+            return True
+    return False
+
+
 def scrape_grids(page: "object", mst: str, default_company: str) -> list[Contact]:
-    """Mọi bảng liên hệ/nhân sự/cơ sở SX trên tab đang mở → list[Contact]."""
-    raw = page.evaluate(_JS_SCRAPE_GRIDS)  # type: ignore[attr-defined]
+    """Mọi lưới danh bạ (đọc qua Ext store) → list[Contact]."""
+    stores = page.evaluate(_JS_SCRAPE_STORES)  # type: ignore[attr-defined]
+    if not stores:
+        if stores is None:
+            logger.info("MST %s: trang không có runtime Ext — bỏ qua phần lưới danh bạ.", mst)
+        return []
     contacts: list[Contact] = []
-    for r in raw:
-        contacts.append(
-            Contact(
-                mst=mst,
-                company=r.get("company") or default_company,
-                role=r.get("role", ""),
-                name=r.get("name", ""),
-                phone=r.get("phone", ""),
-                email=r.get("email", ""),
-            )
-        )
+    for store in stores:
+        if not _is_contact_store(store):
+            continue
+        for rec in store.get("rows", []) or []:
+            if not isinstance(rec, dict):
+                continue
+            c = _record_to_contact(rec, mst, default_company)
+            if c.name or c.phone or c.email:
+                contacts.append(c)
     return contacts
 
 
 # ---------------------------------------------------------------------------
-# PHẦN 1d — liệt kê & mở các tab phụ (ExtJS tab bar)
-# ⚠️ CẦN XÁC NHẬN selector tab trên trang thật.
+# PHẦN 3 — RÁP LẠI: cào toàn bộ hồ sơ của một công ty
 # ---------------------------------------------------------------------------
-_JS_LIST_TABS = r"""
-() => {
-  const clean = v => String(v||"").replace(/\s+/g," ").trim();
-  // ExtJS tab thường là phần tử có class .x-tab với text ở .x-tab-inner.
-  const tabs = [...document.querySelectorAll('.x-tab')]
-    .map(t => clean(t.innerText))
-    .filter(Boolean);
-  return [...new Set(tabs)];
-}
-"""
-
-
-def list_profile_tabs(page: "object") -> list[str]:
-    """Danh sách nhãn tab trên hồ sơ (CẦN XÁC NHẬN selector .x-tab trên trang thật)."""
-    try:
-        return page.evaluate(_JS_LIST_TABS)  # type: ignore[attr-defined]
-    except Exception:  # noqa: BLE001
-        return []
-
-
-def open_tab(page: "object", tab_label: str) -> bool:
-    """Bấm vào tab theo nhãn. Trả về True nếu tìm thấy & bấm được.
-
-    CẦN XÁC NHẬN: trên trang thật, sau khi bấm cần chờ lưới của tab render xong
-    (ví dụ chờ '.x-grid') — xử lý chờ đặt ở scrape_profile để test được riêng.
-    """
-    try:
-        locator = page.get_by_text(tab_label, exact=True)  # type: ignore[attr-defined]
-        if locator.count() == 0:
-            return False
-        locator.first.click()
-        return True
-    except Exception:  # noqa: BLE001
-        return False
-
-
-# ---------------------------------------------------------------------------
-# PHẦN 2 — RÁP LẠI: cào toàn bộ hồ sơ của một công ty
-# ---------------------------------------------------------------------------
-def scrape_current_tab(page: "object", mst: str, company: str) -> list[Contact]:
-    """Cào mọi grid của tab đang hiển thị (dùng lại cho từng tab khi lặp)."""
-    return scrape_grids(page, mst, company)
-
-
 def scrape_profile(page: "object", mst: str) -> CompanyProfile:
-    """Ráp các phần 1a-1d lại thành một CompanyProfile hoàn chỉnh.
+    """Ráp field đơn + danh bạ lưới thành một CompanyProfile hoàn chỉnh.
 
     Luồng (docs/02 mục E):
-      1. Đọc field "Thông tin chung" (tên, địa chỉ, SĐT, email).
-      2. Đọc khối "Thông tin người phụ trách C/O".
+      1. Đọc field "Thông tin chung" (tên, địa chỉ, SĐT, email công ty) theo id.
+      2. Đọc khối "Người phụ trách C/O" (PIC) theo id — phần giá trị nhất.
       3. Đọc "Ngành nghề kinh doanh".
-      4. Cào grid của tab hiện tại, rồi lặp qua các tab phụ còn lại cào thêm.
+      4. Đọc mọi lưới danh bạ qua Ext store (không cần bấm tab), khử trùng lặp.
     """
-    from src.fields import (
-        CO_SECTION_TITLE,
-        FIELD_ADDRESS,
-        FIELD_BUSINESS_LINES,
-        FIELD_CO_EMAIL,
-        FIELD_CO_NAME,
-        FIELD_CO_PHONE,
-        FIELD_EMAIL,
-        FIELD_PHONE,
-        FIELD_TAX_CODE,
-    )
-
-    company = read_company_name_vi(page)
+    company = read_field(page, fields.FIELD_COMPANY_NAME_VI)
     profile = CompanyProfile(mst=mst, company_name_vi=company)
 
-    # 1 + 2 + 3: các field đơn
-    profile.address = read_value_by_label(page, FIELD_ADDRESS.labels)
-    profile.phone = read_value_by_label(page, FIELD_PHONE.labels)
-    profile.email = read_value_by_label(page, FIELD_EMAIL.labels, FIELD_EMAIL.section_title)
-    tax = read_value_by_label(page, FIELD_TAX_CODE.labels)
-    if tax:
-        # MST trên trang (nếu đọc được) ưu tiên hơn MST đầu vào — nhưng vẫn giữ
-        # mst đầu vào làm khóa để đối chiếu; ở đây chỉ ghi đè nếu trang có.
-        profile.mst = tax or mst
-    profile.co_name = read_value_by_label(page, FIELD_CO_NAME.labels, CO_SECTION_TITLE)
-    profile.co_phone = read_value_by_label(page, FIELD_CO_PHONE.labels, CO_SECTION_TITLE)
-    profile.co_email = read_value_by_label(page, FIELD_CO_EMAIL.labels, CO_SECTION_TITLE)
-    profile.business_lines = read_value_by_label(page, FIELD_BUSINESS_LINES.labels)
+    # 1 + 3: field công ty
+    profile.address = read_field(page, fields.FIELD_ADDRESS)
+    profile.phone = read_field(page, fields.FIELD_PHONE)
+    profile.email = read_field(page, fields.FIELD_EMAIL)
+    profile.business_lines = read_field(page, fields.FIELD_BUSINESS_LINES)
 
-    # 4: grid tab hiện tại
+    # MST trên trang (nếu đọc được) ưu tiên hơn MST đầu vào.
+    tax = read_field(page, fields.FIELD_TAX_CODE)
+    if tax:
+        profile.mst = tax
+
+    # 2: người phụ trách C/O (PIC)
+    profile.co_name = read_field(page, fields.FIELD_CO_NAME)
+    profile.co_phone = read_field(page, fields.FIELD_CO_PHONE)
+    profile.co_email = read_field(page, fields.FIELD_CO_EMAIL)
+
+    # 4: danh bạ lưới, khử trùng theo (company, name, phone, email)
     seen: set[tuple[str, str, str, str]] = set()
     collected: list[Contact] = []
-
-    def add(contacts: list[Contact]) -> None:
-        for c in contacts:
+    try:
+        for c in scrape_grids(page, mst, company):
             k = (c.company, c.name, c.phone, c.email)
             if k in seen:
                 continue
             seen.add(k)
             collected.append(c)
-
-    add(scrape_current_tab(page, mst, company))
-
-    # Lặp qua các tab phụ còn lại (nếu có). Bọc an toàn: lỗi 1 tab không làm
-    # hỏng cả hồ sơ.
-    for tab in list_profile_tabs(page):
-        try:
-            if open_tab(page, tab):
-                # CẦN XÁC NHẬN: trên trang thật nên chờ lưới render, ví dụ:
-                # page.wait_for_selector('.x-grid', timeout=5000)
-                add(scrape_current_tab(page, mst, company))
-        except Exception:  # noqa: BLE001
-            logger.warning("Bỏ qua tab '%s' của MST %s do lỗi khi mở/cào.", tab, mst)
+    except Exception:  # noqa: BLE001
+        logger.warning("MST %s: lỗi khi đọc lưới danh bạ — vẫn giữ phần field đơn.", mst)
 
     profile.contacts = collected
     return profile
