@@ -2,10 +2,10 @@
 
 Chạy: python -m src.main --input data/mst_input.csv --output data/output/covcci_data.xlsx
 
-⚠️ GEN 0/1: login.py và scrape.py còn là stub (NotImplementedError) — chạy
-file này ngay bây giờ sẽ dừng ở MST đầu tiên với thông báo rõ phần nào cần
-code tiếp. Đây là chủ ý: sườn đã đúng luồng, chỉ còn "đổ bê tông" phần DOM
-thật sau khi xác nhận selector trên trang có quyền truy cập (docs/02 mục C).
+Luồng mỗi MST: login (Username=Password=MST) -> MỞ trang hồ sơ doanh nghiệp
+(settings.profile_path, KHÁC trang đáp returnurl) -> cào field + danh bạ ->
+logout -> checkpoint. Selector login & hồ sơ đã xác nhận trên trang thật
+(DNN/ASP.NET + Ext.Net, xem src/login.py & src/fields.py).
 """
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ from pathlib import Path
 
 from src.config import Settings, get_settings
 from src.excel import write_excel
-from src.login import login, logout
+from src.login import login, logout, open_profile
 from src.scrape import CompanyProfile, scrape_profile
-from src.utils import Checkpoint, get_logger, random_delay
+from src.utils import Checkpoint, get_logger, random_delay, retry
 
 logger = get_logger(__name__)
 
@@ -76,6 +76,28 @@ def run(settings: Settings) -> int:
         page = browser.new_page()
         page.set_default_timeout(settings.browser_timeout_ms)
 
+        # Tăng tốc tải trang: chặn ảnh/font/media (dữ liệu không cần chúng; GIỮ
+        # JS/CSS để Ext.Net chạy & nạp store). Tắt bằng CKADE_BLOCK_RESOURCES=0.
+        if settings.block_resources:
+            def _block(route):  # type: ignore[no-untyped-def]
+                if route.request.resource_type in ("image", "media", "font"):
+                    route.abort()
+                else:
+                    route.continue_()
+
+            page.route("**/*", _block)
+
+        # Bọc login + mở hồ sơ + cào trong retry: lỗi mạng/UI chập chờn tự thử
+        # lại. Sai MST trả None (login_fail) — KHÔNG phải exception — nên không
+        # bị retry, vòng lặp bỏ qua bình thường.
+        @retry(settings.max_retries)
+        def _login_open_scrape(mst: str) -> CompanyProfile | None:
+            res = login(page, mst, settings)
+            if not res:
+                return None
+            open_profile(page, settings)
+            return scrape_profile(page, mst)
+
         for mst in mst_list:
             if checkpoint.is_done(mst):
                 logger.info("Bỏ qua %s (đã xử lý ở lần chạy trước)", mst)
@@ -86,14 +108,13 @@ def run(settings: Settings) -> int:
 
             logger.info("Xử lý MST %s", mst)
             try:
-                result = login(page, mst, settings)
-                if not result:
+                profile = _login_open_scrape(mst)
+                if profile is None:
                     logger.info("MST %s: login_fail, bỏ qua.", mst)
                     profiles.append(CompanyProfile(mst=mst, status="login_fail"))
                     checkpoint.mark_done(mst)
                     continue
 
-                profile = scrape_profile(page, mst)
                 profiles.append(profile)
                 logout(page)
                 checkpoint.mark_done(mst)

@@ -58,9 +58,17 @@ class Settings:
     # không dùng nhầm chung giữa các lần chạy khác output.
     checkpoint_path: Path = OUTPUT_DIR / "checkpoint.json"
 
+    # Trang hồ sơ doanh nghiệp (sau đăng nhập). QUAN TRỌNG: field thật
+    # (txtTaxCode/txtName_Vi/txtContactPerson...) nằm Ở ĐÂY, KHÁC trang đáp
+    # returnurl ngay sau login. Chỉnh qua CKADE_PROFILE_PATH nếu cổng đổi URL.
+    profile_path: str = "/quan-ly-ho-so/mn/co/Type/Info"
+
     # Trình duyệt: headless khi chạy ngầm/CI; để false khi debug cần nhìn thấy.
     headless: bool = True
     browser_timeout_ms: int = 20_000
+    # Chặn ảnh/font/media khi tải trang để nhanh hơn (dữ liệu không cần chúng;
+    # vẫn giữ JS/CSS để Ext.Net chạy & nạp store). Tắt bằng CKADE_BLOCK_RESOURCES=0.
+    block_resources: bool = True
 
     # Rate limit: nghỉ ngẫu nhiên giữa [min, max] giây sau mỗi MST, để
     # không dồn dập request vào hệ thống VCCI.
@@ -95,8 +103,10 @@ def get_settings() -> Settings:
                 ),
             )
         ),
+        profile_path=os.environ.get("CKADE_PROFILE_PATH", "/quan-ly-ho-so/mn/co/Type/Info"),
         headless=_env_bool("CKADE_HEADLESS", True),
         browser_timeout_ms=_env_int("CKADE_BROWSER_TIMEOUT_MS", 20_000),
+        block_resources=_env_bool("CKADE_BLOCK_RESOURCES", True),
         delay_min_seconds=_env_float("CKADE_DELAY_MIN_S", 2.0),
         delay_max_seconds=_env_float("CKADE_DELAY_MAX_S", 5.0),
         max_retries=_env_int("CKADE_MAX_RETRIES", 2),

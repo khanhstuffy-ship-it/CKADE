@@ -131,6 +131,17 @@ def render_login_page(fail: bool = False) -> str:
 </body></html>"""
 
 
+def render_landing_page() -> str:
+    # Trang đáp NGAY SAU login (returnurl) — giống thật: KHÔNG có field hồ sơ,
+    # chỉ là landing của hệ thống C/O + link đăng xuất + link vào quản lý hồ sơ.
+    return """<!doctype html><html lang="vi"><body>
+<nav><a href="/Logoff?returnurl=%2f" class="login">Đăng xuất</a></nav>
+<h1>Hệ thống Quản lý hồ sơ C/O (MÔ PHỎNG)</h1>
+<p>Đăng nhập thành công. Vào
+<a href="/quan-ly-ho-so/mn/co/Type/Info">Quản lý hồ sơ doanh nghiệp</a>.</p>
+</body></html>"""
+
+
 def render_profile_page(mst: str) -> str:
     c = FAKE_COMPANIES[mst]
 
@@ -208,7 +219,14 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, render_home_page())
         elif path == "/login":
             self._send(200, render_login_page(fail=False))
-        elif path == "/profile":
+        elif path == "/ho-so-chung-nhan-xuat-xu":
+            # Trang đáp sau login (returnurl) — cần session, không có field hồ sơ.
+            if not self._session_mst():
+                self._send(302, "", location="/")
+                return
+            self._send(200, render_landing_page())
+        elif path in ("/profile", "/quan-ly-ho-so/mn/co/type/info"):
+            # Trang hồ sơ doanh nghiệp THẬT — nơi có field + Ext store.
             mst = self._session_mst()
             if not mst:
                 self._send(302, "", location="/")
@@ -238,7 +256,10 @@ class _Handler(BaseHTTPRequestHandler):
         if username == password and username in FAKE_COMPANIES:
             token = secrets.token_hex(16)
             SESSIONS[token] = username
-            self._send(302, "", set_cookie=f"session={token}; Path=/", location="/profile")
+            # Giống thật: login xong đáp về returnurl (landing), KHÔNG phải trang
+            # hồ sơ. CKADE phải tự điều hướng tiếp tới trang hồ sơ (open_profile).
+            self._send(302, "", set_cookie=f"session={token}; Path=/",
+                       location="/ho-so-chung-nhan-xuat-xu")
         else:
             self._send(200, render_login_page(fail=True))
 

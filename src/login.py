@@ -15,7 +15,7 @@ Tách 2 phần để test không cần site thật:
 from __future__ import annotations
 
 from src.config import Settings
-from src.utils import get_logger, random_delay
+from src.utils import get_logger
 
 logger = get_logger(__name__)
 
@@ -120,28 +120,60 @@ def login(page: "object", mst: str, settings: Settings) -> LoginResult:
         except Exception:  # noqa: BLE001
             page.keyboard.press("Enter")  # type: ignore[attr-defined]
 
-    # Chờ trang phản hồi (postback DNN điều hướng hoặc hiện lỗi).
+    # Chờ phản hồi bằng TÍN HIỆU CỤ THỂ thay vì networkidle — cổng DNN/Ext.Net
+    # hay polling nền khiến networkidle kẹt tới sát timeout.
     try:
-        page.wait_for_load_state("networkidle", timeout=settings.browser_timeout_ms)  # type: ignore[attr-defined]
+        page.wait_for_load_state("domcontentloaded", timeout=settings.browser_timeout_ms)  # type: ignore[attr-defined]
     except Exception:  # noqa: BLE001
         pass
-    random_delay(0.5, 1.0)
+    result = detect_login_result(page)
+    if result.reason == "unknown":
+        # Chưa rõ -> chờ NGẮN cho link Đăng xuất xuất hiện rồi phán đoán lại
+        # (tránh đợi vô ích khi đã có kết quả rõ ràng).
+        try:
+            page.wait_for_selector(LOGOUT_SELECTOR, timeout=min(5000, settings.browser_timeout_ms))  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            pass
+        result = detect_login_result(page)
 
-    # Ưu tiên tín hiệu URL: còn ở /Login = chưa vào được.
+    # Tín hiệu URL bổ sung: còn ở /Login = chưa vào được; đã rời = coi như vào.
     try:
         url = (page.url or "").lower()  # type: ignore[attr-defined]
     except Exception:  # noqa: BLE001
         url = ""
-    result = detect_login_result(page)
     if not result.ok and url and "/login" not in url:
-        # Đã rời khỏi trang login mà text chưa khớp marker -> vẫn coi là vào được.
         result = LoginResult(True)
     if result.ok and "/login" in url:
-        # Vẫn kẹt ở trang login -> thực chất là thất bại.
         result = LoginResult(False, "login_fail")
 
     logger.info("MST %s: đăng nhập %s", mst, "OK" if result.ok else f"thất bại ({result.reason})")
     return result
+
+
+def open_profile(page: "object", settings: Settings) -> bool:
+    """Mở trang hồ sơ doanh nghiệp sau khi đã đăng nhập.
+
+    QUAN TRỌNG: ngay sau login, trang đáp (returnurl) là trang landing của hệ
+    thống C/O, KHÔNG chứa field hồ sơ. Field thật (txtTaxCode/txtName_Vi/
+    txtContactPerson...) nằm ở `settings.profile_path`. Hàm này điều hướng tới đó
+    rồi CHỜ Ext.Net render xong field nhận dạng mới cho cào.
+
+    Trả về True nếu thấy field (trang sẵn sàng); False nếu chờ hết giờ — khi đó
+    scrape_profile sẽ đọc rỗng và tự đánh dấu scrape_error.
+    """
+    url = settings.base_url.rstrip("/") + settings.profile_path
+    page.goto(url, wait_until="domcontentloaded")  # type: ignore[attr-defined]
+    for sel in ('input[id$="txtTaxCode-inputEl"]', 'input[id$="txtName_Vi-inputEl"]'):
+        try:
+            page.wait_for_selector(sel, timeout=min(8000, settings.browser_timeout_ms))  # type: ignore[attr-defined]
+            return True
+        except Exception:  # noqa: BLE001
+            continue
+    logger.warning(
+        "Không thấy field hồ sơ sau khi mở %s — có thể sai CKADE_PROFILE_PATH "
+        "hoặc trang chưa load kịp.", url,
+    )
+    return False
 
 
 def logout(page: "object") -> None:

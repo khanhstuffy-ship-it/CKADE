@@ -242,4 +242,12 @@ def scrape_profile(page: "object", mst: str) -> CompanyProfile:
         logger.warning("MST %s: lỗi khi đọc lưới danh bạ — vẫn giữ phần field đơn.", mst)
 
     profile.contacts = collected
+
+    # Sanity: không đọc được cả TÊN lẫn MST trên trang => gần như chắc chưa ở
+    # đúng trang hồ sơ (hoặc Ext.Net chưa render). Đánh dấu để thấy rõ, đừng ghi
+    # một dòng rỗng mà tưởng là "ok".
+    if not profile.company_name_vi and not tax:
+        profile.status = "scrape_error"
+        logger.warning("MST %s: không đọc được tên lẫn MST — đánh dấu scrape_error.", mst)
+
     return profile
