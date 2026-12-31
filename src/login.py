@@ -14,6 +14,8 @@ Tách 2 phần để test không cần site thật:
 """
 from __future__ import annotations
 
+import time
+
 from src.config import Settings
 from src.utils import get_logger
 
@@ -67,7 +69,20 @@ def detect_login_result(page: "object") -> LoginResult:
       2. Có dấu hiệu đã đăng nhập (link Đăng xuất / vào trang hồ sơ) -> ok.
       3. Không rõ -> fail với reason 'unknown' (không mạo hiểm cào khi chưa chắc).
     """
-    text = page.evaluate(_JS_PAGE_TEXT)  # type: ignore[attr-defined]
+    # Đọc text trang có RETRY: ngay sau postback, trang có thể đang điều hướng
+    # (302) khiến evaluate báo "execution context was destroyed". Thử lại vài lần
+    # sau khi chờ DOM ổn định.
+    text = ""
+    for _ in range(3):
+        try:
+            text = page.evaluate(_JS_PAGE_TEXT)  # type: ignore[attr-defined]
+            break
+        except Exception:  # noqa: BLE001 - thường do điều hướng giữa chừng
+            try:
+                page.wait_for_load_state("domcontentloaded")  # type: ignore[attr-defined]
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(0.3)
     for t in LOGIN_FAIL_TEXTS:
         if t in text:
             return LoginResult(False, "login_fail")

@@ -141,6 +141,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--input", type=Path, help="Đường dẫn file CSV danh sách MST.")
     parser.add_argument("--output", type=Path, help="Đường dẫn file .xlsx đầu ra.")
     parser.add_argument("--no-headless", action="store_true", help="Chạy trình duyệt có giao diện (debug).")
+    parser.add_argument(
+        "--check-logins",
+        action="store_true",
+        help="CHỈ kiểm tra tài khoản nào còn đăng nhập được (KHÔNG cào dữ liệu hồ sơ).",
+    )
     return parser.parse_args(argv)
 
 
@@ -153,6 +158,17 @@ def main(argv: list[str] | None = None) -> int:
         settings = Settings(**{**settings.__dict__, "output_xlsx_path": args.output})
     if args.no_headless:
         settings = Settings(**{**settings.__dict__, "headless": False})
+
+    if args.check_logins:
+        # Chế độ chỉ kiểm tra đăng nhập (không cào PII) — xem src/account_check.py.
+        from src.account_check import main as check_main
+
+        summary = check_main(settings)
+        logger.info(
+            "Hoàn tất kiểm tra: %d còn vào được / %d hết hiệu lực / %d lỗi (tổng %d).",
+            summary["active"], summary["expired"], summary["error"], summary["total"],
+        )
+        return 0
 
     processed = run(settings)
     logger.info("Hoàn tất. Đã xử lý %d công ty.", processed)

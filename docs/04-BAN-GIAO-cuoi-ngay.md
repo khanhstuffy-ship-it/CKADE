@@ -48,7 +48,17 @@ playwright install chromium            # trên máy bạn (ở đây đã có s�
 python -m src.main --input data/mst_input.csv --output data/output/ket_qua.xlsx
 ```
 Tinh chỉnh qua biến môi trường: `CKADE_HEADLESS`, `CKADE_DELAY_MIN_S/MAX_S`,
-`CKADE_MAX_MST_PER_RUN`, `CKADE_CHECKPOINT_PATH` (xem `src/config.py`).
+`CKADE_MAX_MST_PER_RUN`, `CKADE_CHECKPOINT_PATH`, `CKADE_PROFILE_PATH`,
+`CKADE_BLOCK_RESOURCES` (xem `src/config.py`).
+
+### c) CHỈ kiểm tra đăng nhập (không cào PII) — thống kê tài khoản còn sống
+```bash
+# tk.csv: 1 cột MST các tài khoản CÔNG TY MÌNH sở hữu/được uỷ quyền
+python -m src.main --check-logins --input tk.csv --output data/output/trang_thai.xlsx
+```
+Mỗi MST chỉ login → ghi trạng thái → logout ngay. Ra 1 sheet `KiemTraDangNhap`:
+`MST | Trạng thái | Thời điểm | Ghi chú` (xanh=còn vào được, hồng=hết hiệu lực,
+vàng=lỗi khác). Chỉ dùng cho tài khoản hợp lệ (mục 5).
 
 ## 5. ⚠️ Ranh giới — đọc trước khi chạy thật
 Công cụ này chỉ được dùng với **tài khoản của chính bạn** hoặc **khách hàng đã
