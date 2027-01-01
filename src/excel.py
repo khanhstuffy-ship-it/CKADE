@@ -52,6 +52,7 @@ TONGHOP_HEADERS = [
     "Email C/O",
     "Ngành nghề KD",
     "Trạng thái",
+    "Cảnh báo",
 ]
 # Vị trí (1-based) nhóm cột PIC trong TongHop để tô màu riêng.
 _TONGHOP_PIC_COLS = (6, 7, 8)
@@ -318,6 +319,7 @@ def write_excel(profiles: list[CompanyProfile], output_path: Path) -> None:
             p.mst, p.company_name_vi, p.address, p.phone, p.email,
             p.co_name, p.co_phone, p.co_email, p.business_lines,
             STATUS_LABELS.get(p.status, p.status),
+            p.warnings,
         ])
         statuses.append(p.status)
     _style_sheet(ws, TONGHOP_HEADERS, len(profiles), pic_cols=_TONGHOP_PIC_COLS)
