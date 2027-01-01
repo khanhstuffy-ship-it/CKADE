@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from src.excel import write_excel, write_json
+from src.report_html import write_html_report
 from src.scrape import CompanyProfile, Contact
 
 
@@ -85,8 +86,11 @@ def main() -> None:
     write_excel(profiles, out)
     out_json = out.with_suffix(".json")
     write_json(profiles, out_json)
+    out_html = out.with_suffix(".html")
+    write_html_report(profiles, out_html)
     print(f"Đã tạo báo cáo MẪU (dữ liệu GIẢ) tại: {out.resolve()}")
     print(f"JSON kèm theo (cho report viewer): {out_json.resolve()}")
+    print(f"HTML viewer standalone (mở trực tiếp): {out_html.resolve()}")
 
 
 if __name__ == "__main__":
