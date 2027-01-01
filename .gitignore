@@ -5,3 +5,6 @@ __pycache__/
 .env
 docs/transcript-whisper.txt
 reference-extension/
+
+# graphify knowledge-graph outputs (local housekeeping)
+graphify-out/
