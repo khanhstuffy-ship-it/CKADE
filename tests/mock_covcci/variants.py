@@ -253,6 +253,22 @@ def build_variants() -> list[Variant]:
         "company_name_vi": "Công ty Mô Phỏng 13", **_empty(),
     }, {"m13@mp.test"}))
 
+    # V14 — CƠ SỞ SX: sđt/email người phụ trách dưới cột ContactPhone/ContactEmail
+    # (không phải Tel/Email). Đây chính là ca "4/27 PIC Cơ sở SX thiếu sđt/email":
+    # trước đây phủ khóa hẹp -> đọc rỗng. Phải bắt được nhờ fields mở rộng.
+    html = _page(
+        field_input(FIELD_COMPANY_NAME_VI, "Công ty Mô Phỏng 14", PFX)
+        + ext_store_script([
+            {"storeId": PFX + "strProductionFacility1", "title": "Cơ sở sản xuất",
+             "rows": [{"Name": "Cơ sở SX 14A", "Address": "Lô 14",
+                       "ContactPerson": "Hồ Mười Bốn",
+                       "ContactPhone": "0911000014", "ContactEmail": "f14@mp.test"}]},
+        ])
+    )
+    V.append(Variant("v14_facility_contact_keys", html, {
+        "company_name_vi": "Công ty Mô Phỏng 14", **_empty(),
+    }, {"f14@mp.test"}))
+
     return V
 
 

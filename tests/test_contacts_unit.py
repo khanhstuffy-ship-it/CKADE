@@ -49,6 +49,17 @@ def test_facility_name_not_mistaken_for_person_name() -> None:
     assert c.company == "Cơ sở SX 1"
 
 
+def test_facility_contact_phone_email_synonyms() -> None:
+    # Ca 4/27 PIC Cơ sở SX: sđt/email dưới ContactPhone/ContactEmail (không Tel/Email).
+    rec = {"Name": "Cơ sở SX 2", "ContactPerson": "Hồ F",
+           "ContactPhone": "0911000014", "ContactEmail": "f@y.test"}
+    c = _record_to_contact(rec, "m", "Cty Mẹ")
+    assert c.name == "Hồ F"
+    assert c.company == "Cơ sở SX 2"
+    assert c.phone == "0911000014"
+    assert c.email == "f@y.test"
+
+
 # --- D2: gộp cùng một người ở nhiều lưới, điền ô trống, không sinh partial ------
 def test_merge_fills_blanks_for_same_person() -> None:
     contacts = [
