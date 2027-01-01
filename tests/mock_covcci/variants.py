@@ -238,6 +238,21 @@ def build_variants() -> list[Variant]:
         "company_name_vi": "Công ty Mô Phỏng 12", **_empty(),
     }, {"l12@mp.test"}))
 
+    # V13 — khóa store dùng TÊN CỘT ĐỒNG NGHĨA (MobilePhone/EmailAddress) thay cho
+    # Tel/Email. Tái hiện liên hệ BỊ ĐỌC RỖNG do phủ khóa hẹp (gap loại b). Phải
+    # bắt được nhờ PERSON_KEY_PHONE/EMAIL đã mở rộng trong src/fields.py.
+    html = _page(
+        field_input(FIELD_COMPANY_NAME_VI, "Công ty Mô Phỏng 13", PFX)
+        + ext_store_script([
+            {"storeId": PFX + "strPerson2", "title": "NV làm thủ tục C/O",
+             "rows": [{"Position": "NV", "FullName": "Đinh Mười Ba",
+                       "MobilePhone": "0911000013", "EmailAddress": "m13@mp.test"}]},
+        ])
+    )
+    V.append(Variant("v13_key_synonyms", html, {
+        "company_name_vi": "Công ty Mô Phỏng 13", **_empty(),
+    }, {"m13@mp.test"}))
+
     return V
 
 

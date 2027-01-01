@@ -132,12 +132,20 @@ _JS_SCRAPE_STORES = r"""
 
 
 def _pick(record: dict, keys: tuple[str, ...]) -> str:
-    """Lấy giá trị đầu tiên khác rỗng theo danh sách khóa (không phân biệt hoa/thường)."""
+    """Lấy giá trị đầu tiên khác rỗng theo danh sách khóa (không phân biệt hoa/thường).
+
+    QUAN TRỌNG: bỏ qua giá trị RỖNG hoặc CHỈ-KHOẢNG-TRẮNG để còn thử khóa dự phòng
+    kế tiếp. (Bug cũ: khóa đầu chứa "   " được coi là "có giá trị" nên short-circuit,
+    rồi strip ra "" -> che mất khóa sau có dữ liệu thật, vd Tel="  " che Mobile.)
+    """
     low = {str(k).lower(): v for k, v in record.items()}
     for k in keys:
         v = low.get(k.lower())
-        if v not in (None, ""):
-            return str(v).replace("\xa0", " ").strip()
+        if v is None:
+            continue
+        s = str(v).replace("\xa0", " ").strip()
+        if s:
+            return s
     return ""
 
 
@@ -188,13 +196,61 @@ def scrape_grids(page: "object", mst: str, default_company: str) -> list[Contact
     for store in stores:
         if not _is_contact_store(store):
             continue
+        sid = str(store.get("storeId", ""))
         for rec in store.get("rows", []) or []:
             if not isinstance(rec, dict):
                 continue
             c = _record_to_contact(rec, mst, default_company)
             if c.name or c.phone or c.email:
+                # CHẨN ĐOÁN (quyết định "site trống" vs "scrape bỏ sót"): liên hệ
+                # có TÊN nhưng thiếu CẢ sđt lẫn email. Ghi DANH SÁCH KHÓA của bản
+                # ghi (KHÔNG ghi giá trị -> không lộ PII) kèm storeId. Nếu log cho
+                # thấy có cột dạng phone/mail mà ta CHƯA map -> do scrape (bổ sung
+                # khóa vào src/fields.py); nếu bản ghi vốn không có cột phone/email
+                # -> dữ liệu trên site để trống thật.
+                if c.name and not c.phone and not c.email:
+                    logger.info(
+                        "MST %s: 1 liên hệ thiếu sđt & email; store=%s khóa bản ghi=%s",
+                        mst, sid, sorted(str(k) for k in rec.keys()),
+                    )
                 contacts.append(c)
     return contacts
+
+
+def merge_contacts(contacts: list[Contact]) -> list[Contact]:
+    """Gộp các liên hệ CÙNG (công ty, tên) xuất hiện ở nhiều lưới.
+
+    Trên trang thật một người có thể nằm ở nhiều lưới (vd lãnh đạo ký hồ sơ kiêm
+    NV đi làm thủ tục C/O), mà mỗi lưới để LỘ tập cột khác nhau — lưới này có cột
+    Email, lưới kia không. Nếu chỉ khử trùng theo tuple đầy đủ (company,name,phone,
+    email) thì sinh ra DÒNG PARTIAL trùng tên thiếu sđt/email (đúng triệu chứng
+    4/27 liên hệ thiếu). Hàm này thay bằng gộp theo (công ty, tên): điền các ô còn
+    trống từ bản ghi khác, giữ thứ tự xuất hiện đầu tiên.
+
+    Liên hệ KHÔNG có tên (vd dòng cơ sở SX chỉ có tên cơ sở) được giữ nguyên và
+    khử trùng theo tuple đầy đủ như cũ (không gộp nhầm nhiều cơ sở với nhau).
+    """
+    out: list[Contact] = []
+    by_name: dict[tuple[str, str], Contact] = {}
+    seen_exact: set[tuple[str, str, str, str]] = set()
+    for c in contacts:
+        if c.name:
+            key = (c.company, c.name)
+            existing = by_name.get(key)
+            if existing is not None:
+                existing.role = existing.role or c.role
+                existing.phone = existing.phone or c.phone
+                existing.email = existing.email or c.email
+                continue
+            by_name[key] = c
+            out.append(c)
+        else:
+            k = (c.company, c.name, c.phone, c.email)
+            if k in seen_exact:
+                continue
+            seen_exact.add(k)
+            out.append(c)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -228,20 +284,15 @@ def scrape_profile(page: "object", mst: str) -> CompanyProfile:
     profile.co_phone = read_field(page, fields.FIELD_CO_PHONE)
     profile.co_email = read_field(page, fields.FIELD_CO_EMAIL)
 
-    # 4: danh bạ lưới, khử trùng theo (company, name, phone, email)
-    seen: set[tuple[str, str, str, str]] = set()
-    collected: list[Contact] = []
+    # 4: danh bạ lưới, GỘP theo (company, name) để không sinh dòng partial trùng
+    # tên thiếu sđt/email (xem merge_contacts).
     try:
-        for c in scrape_grids(page, mst, company):
-            k = (c.company, c.name, c.phone, c.email)
-            if k in seen:
-                continue
-            seen.add(k)
-            collected.append(c)
+        raw_contacts = scrape_grids(page, mst, company)
     except Exception:  # noqa: BLE001
         logger.warning("MST %s: lỗi khi đọc lưới danh bạ — vẫn giữ phần field đơn.", mst)
+        raw_contacts = []
 
-    profile.contacts = collected
+    profile.contacts = merge_contacts(raw_contacts)
 
     # Sanity: không đọc được cả TÊN lẫn MST trên trang => gần như chắc chưa ở
     # đúng trang hồ sơ (hoặc Ext.Net chưa render). Đánh dấu để thấy rõ, đừng ghi

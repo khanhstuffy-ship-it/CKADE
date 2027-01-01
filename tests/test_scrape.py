@@ -105,6 +105,59 @@ def test_scrape_grids_production_facility_uses_row_company(page) -> None:
     assert contacts[0].email == "d@example.test"
 
 
+# --- Tái hiện 4/27 liên hệ thiếu sđt/email trên real run (xem điều tra Gen 11+) ---
+def _mock_whitespace_phone() -> str:
+    # Tel chỉ chứa khoảng trắng, sđt thật nằm ở cột Mobile -> phải fallback sang Mobile.
+    body = (
+        field_input(FIELD_COMPANY_NAME_VI, "Công ty Whitespace", _PFX)
+        + ext_store_script([
+            {"storeId": _PFX + "strPerson1", "title": "Lãnh đạo", "rows": [
+                {"Position": "GĐ", "FullName": "Ng A", "Tel": "   ", "Mobile": "0912000099",
+                 "Email": "", "Mail": "a99@example.test"},
+            ]},
+        ])
+    )
+    return f'<!doctype html><html lang="vi"><body>{body}</body></html>'
+
+
+def test_scrape_grids_whitespace_key_falls_through_to_fallback(page) -> None:
+    page.set_content(_mock_whitespace_phone())
+    contacts = scrape_grids(page, mst="0", default_company="Công ty Whitespace")
+    assert len(contacts) == 1
+    # Tel='   ' (chỉ khoảng trắng) KHÔNG được che mất Mobile.
+    assert contacts[0].phone == "0912000099"
+    # Email='' rỗng -> fallback sang Mail.
+    assert contacts[0].email == "a99@example.test"
+
+
+def _mock_same_person_two_grids() -> str:
+    # Cùng một người ở 2 lưới; lưới 2 KHÔNG có cột Email -> trước đây sinh 2 dòng,
+    # 1 dòng thiếu email. Sau khi gộp phải còn 1 dòng đủ sđt + email.
+    body = (
+        field_input(FIELD_COMPANY_NAME_VI, "Công ty Gộp", _PFX)
+        + ext_store_script([
+            {"storeId": _PFX + "strPerson1", "title": "Lãnh đạo ký", "rows": [
+                {"Position": "GĐ", "FullName": "Trần Gộp", "Tel": "0911000100",
+                 "Email": "gop@example.test"},
+            ]},
+            {"storeId": _PFX + "strPerson2", "title": "NV thủ tục (không cột email)", "rows": [
+                {"Position": "NV thủ tục", "FullName": "Trần Gộp", "Tel": "0911000100"},
+            ]},
+        ])
+    )
+    return f'<!doctype html><html lang="vi"><body>{body}</body></html>'
+
+
+def test_scrape_profile_merges_same_person_across_grids(page) -> None:
+    page.set_content(_mock_same_person_two_grids())
+    profile = scrape_profile(page, mst="0")
+    # Một người duy nhất -> một dòng, KHÔNG sinh dòng partial thiếu email.
+    same = [c for c in profile.contacts if c.name == "Trần Gộp"]
+    assert len(same) == 1
+    assert same[0].phone == "0911000100"
+    assert same[0].email == "gop@example.test"
+
+
 def test_scrape_profile_assembles_everything(page) -> None:
     page.set_content(_mock_profile())
     profile: CompanyProfile = scrape_profile(page, mst="9999999999")
