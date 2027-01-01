@@ -64,6 +64,7 @@ LIENHE_HEADERS = [
     "Họ và tên",
     "Điện thoại",
     "Email",
+    "Nguồn",
 ]
 
 DASHBOARD_SHEET = "TongQuan"
@@ -328,7 +329,7 @@ def write_excel(profiles: list[CompanyProfile], output_path: Path) -> None:
     n_contacts = 0
     for p in profiles:
         for c in p.contacts:
-            ws2.append([c.mst, c.company, c.role, c.name, c.phone, c.email])
+            ws2.append([c.mst, c.company, c.role, c.name, c.phone, c.email, getattr(c, "source", "")])
             n_contacts += 1
     _style_sheet(ws2, LIENHE_HEADERS, n_contacts)
 
