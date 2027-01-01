@@ -16,14 +16,14 @@ Chạy: python -m src.main --check-logins --input tk.csv --output trang_thai.xls
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
 from src.config import Settings
 from src.login import login, logout
-from src.main import read_mst_list
-from src.utils import get_logger, random_delay
+from src.main import read_mst_entries
+from src.utils import ResultStore, get_logger, random_delay
 
 logger = get_logger(__name__)
 
@@ -38,12 +38,28 @@ class AccountStatus:
     status: str
     checked_at: str = ""
     note: str = ""
+    company: str = ""
+
+
+def _status_from_record(d: dict) -> AccountStatus:
+    return AccountStatus(
+        mst=d.get("mst", ""),
+        status=d.get("status", ""),
+        checked_at=d.get("checked_at", ""),
+        note=d.get("note", ""),
+        company=d.get("company", ""),
+    )
 
 
 def check_logins(settings: Settings) -> list[AccountStatus]:
-    """Chạy kiểm tra đăng nhập cho toàn bộ MST trong danh sách. Không cào gì."""
-    mst_list = read_mst_list(settings.mst_input_path)
-    results: list[AccountStatus] = []
+    """Kiểm tra đăng nhập cho toàn bộ MST. Không cào gì.
+
+    Resume: lưu trạng thái từng MST vào checkpoint riêng (KHÁC file checkpoint
+    của luồng cào), để chạy nhiều đợt mà không kiểm lại cái đã xong và report
+    cuối vẫn đầy đủ. STATUS_ERROR được kiểm lại ở lần sau.
+    """
+    entries = read_mst_entries(settings.mst_input_path)
+    store = ResultStore(settings.checkpoint_path.with_name("checkpoint_logincheck.json"))
 
     try:
         from playwright.sync_api import sync_playwright
@@ -51,7 +67,7 @@ def check_logins(settings: Settings) -> list[AccountStatus]:
         logger.error(
             "Thiếu playwright. Cài: pip install -r requirements.txt && playwright install chromium"
         )
-        return results
+        return [_status_from_record(store.get(m)) for m, _ in entries if store.get(m) is not None]
 
     with sync_playwright() as pw:
         launch_kwargs: dict = {"headless": settings.headless}
@@ -71,25 +87,32 @@ def check_logins(settings: Settings) -> list[AccountStatus]:
 
             page.route("**/*", _block)
 
-        for mst in mst_list:
+        for mst, name in entries:
+            rec = store.get(mst)
+            # Đã kiểm xong (active/expired) -> bỏ qua. STATUS_ERROR kiểm lại.
+            if rec is not None and rec.get("status") != STATUS_ERROR:
+                logger.info("Bỏ qua %s (đã kiểm ở lần trước)", mst)
+                continue
             now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             try:
                 res = login(page, mst, settings)
                 if res.ok:
-                    results.append(AccountStatus(mst, STATUS_ACTIVE, now))
+                    st = AccountStatus(mst, STATUS_ACTIVE, now, company=name)
                     logout(page)  # thoát ngay, không đụng trang hồ sơ
                 elif res.reason == "login_fail":
-                    results.append(AccountStatus(mst, STATUS_EXPIRED, now))
+                    st = AccountStatus(mst, STATUS_EXPIRED, now, company=name)
                 else:
-                    results.append(AccountStatus(mst, STATUS_ERROR, now, res.reason))
+                    st = AccountStatus(mst, STATUS_ERROR, now, res.reason, company=name)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("MST %s: lỗi khi kiểm tra đăng nhập: %s", mst, exc)
-                results.append(AccountStatus(mst, STATUS_ERROR, now, "exception"))
+                st = AccountStatus(mst, STATUS_ERROR, now, "exception", company=name)
+            store.put(mst, asdict(st))
             random_delay(settings.delay_min_seconds, settings.delay_max_seconds)
 
         browser.close()
 
-    return results
+    # Trả về theo đúng thứ tự input, gồm cả bản ghi các đợt trước (resume).
+    return [_status_from_record(store.get(m)) for m, _ in entries if store.get(m) is not None]
 
 
 def write_status_excel(rows: list[AccountStatus], path: Path) -> None:
@@ -103,7 +126,7 @@ def write_status_excel(rows: list[AccountStatus], path: Path) -> None:
     wb = Workbook()
     ws = wb.active
     ws.title = "KiemTraDangNhap"
-    ws.append(["MST", "Trạng thái", "Thời điểm kiểm tra", "Ghi chú"])
+    ws.append(["MST", "Tên công ty", "Trạng thái", "Thời điểm kiểm tra", "Ghi chú"])
 
     header_fill = PatternFill("solid", fgColor="2F5496")
     for cell in ws[1]:
@@ -117,12 +140,12 @@ def write_status_excel(rows: list[AccountStatus], path: Path) -> None:
         STATUS_ERROR: PatternFill("solid", fgColor="FFEB9C"),    # vàng
     }
     for r in rows:
-        ws.append([r.mst, r.status, r.checked_at, r.note])
+        ws.append([r.mst, r.company, r.status, r.checked_at, r.note])
         fill = fills.get(r.status)
         if fill:
-            ws.cell(row=ws.max_row, column=2).fill = fill
+            ws.cell(row=ws.max_row, column=3).fill = fill  # tô cột Trạng thái
 
-    for col, width in zip("ABCD", (16, 26, 22, 32)):
+    for col, width in zip("ABCDE", (16, 30, 26, 22, 32)):
         ws.column_dimensions[col].width = width
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions

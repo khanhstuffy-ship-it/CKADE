@@ -5,3 +5,4 @@ __pycache__/
 .env
 docs/transcript-whisper.txt
 reference-extension/
+graphify-out/

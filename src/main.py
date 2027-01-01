@@ -13,43 +13,67 @@ import argparse
 import csv
 import os
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 from src.config import Settings, get_settings
 from src.excel import write_excel
 from src.login import login, logout, open_profile
-from src.scrape import CompanyProfile, scrape_profile
-from src.utils import Checkpoint, get_logger, random_delay, retry
+from src.scrape import CompanyProfile, Contact, scrape_profile
+from src.utils import ResultStore, get_logger, random_delay, retry
 
 logger = get_logger(__name__)
 
 
-def read_mst_list(path: Path) -> list[str]:
-    """Đọc danh sách MST từ CSV — 1 cột, có thể có header 'MST' hoặc không."""
+def read_mst_entries(path: Path) -> list[tuple[str, str]]:
+    """Đọc CSV: cột 1 = MST (bắt buộc), cột 2 = Tên công ty (tuỳ chọn).
+
+    Trả về danh sách (mst, ten_cong_ty); tên = "" nếu file chỉ có 1 cột. Bỏ qua
+    dòng trống và dòng header ('MST' / 'mã số thuế').
+    """
     if not path.exists():
         raise FileNotFoundError(
             f"Không thấy file danh sách MST tại {path}. "
             "Xem data/mst_input.example.csv để biết định dạng mẫu, "
             "copy thành data/mst_input.csv (file này KHÔNG commit, xem .gitignore)."
         )
-    rows: list[str] = []
+    out: list[tuple[str, str]] = []
     with path.open(encoding="utf-8-sig", newline="") as f:
         for row in csv.reader(f):
             if not row:
                 continue
-            value = row[0].strip()
-            if not value or value.lower() in ("mst", "mã số thuế"):
+            mst = row[0].strip()
+            if not mst or mst.lower() in ("mst", "mã số thuế"):
                 continue  # bỏ qua header nếu có
-            rows.append(value)
-    return rows
+            name = row[1].strip() if len(row) > 1 else ""
+            out.append((mst, name))
+    return out
+
+
+def read_mst_list(path: Path) -> list[str]:
+    """Tương thích cũ: chỉ trả về danh sách MST (bỏ tên công ty)."""
+    return [mst for mst, _ in read_mst_entries(path)]
+
+
+def _profile_from_record(d: dict) -> CompanyProfile:
+    """Dựng lại CompanyProfile từ bản ghi JSON của ResultStore (để ghi Excel)."""
+    contacts = [Contact(**c) for c in (d.get("contacts") or [])]
+    fields = {
+        k: d.get(k, "")
+        for k in (
+            "mst", "company_name_vi", "address", "phone", "email",
+            "co_name", "co_phone", "co_email", "business_lines", "status",
+        )
+    }
+    return CompanyProfile(contacts=contacts, **fields)
 
 
 def run(settings: Settings) -> int:
     """Chạy toàn bộ vòng lặp. Trả về số công ty xử lý thành công."""
-    mst_list = read_mst_list(settings.mst_input_path)
-    checkpoint = Checkpoint(settings.checkpoint_path)
-
-    profiles: list[CompanyProfile] = []
+    entries = read_mst_entries(settings.mst_input_path)
+    # ResultStore giữ CẢ kết quả từng MST (không chỉ "đã xong") → chạy nhiều đợt
+    # mà report cuối vẫn đầy đủ (gồm kết quả các đợt trước).
+    store = ResultStore(settings.checkpoint_path)
     processed = 0
 
     # NOTE: import playwright ở đây (không ở đầu file) để file này vẫn import
@@ -98,8 +122,11 @@ def run(settings: Settings) -> int:
             open_profile(page, settings)
             return scrape_profile(page, mst)
 
-        for mst in mst_list:
-            if checkpoint.is_done(mst):
+        for mst, name in entries:
+            rec = store.get(mst)
+            # Đã có kết quả cuối (ok / login_fail) -> bỏ qua. scrape_error thì
+            # chạy lại để có cơ hội cào đủ.
+            if rec is not None and rec.get("status") != "scrape_error":
                 logger.info("Bỏ qua %s (đã xử lý ở lần chạy trước)", mst)
                 continue
             if settings.max_mst_per_run and processed >= settings.max_mst_per_run:
@@ -111,13 +138,14 @@ def run(settings: Settings) -> int:
                 profile = _login_open_scrape(mst)
                 if profile is None:
                     logger.info("MST %s: login_fail, bỏ qua.", mst)
-                    profiles.append(CompanyProfile(mst=mst, status="login_fail"))
-                    checkpoint.mark_done(mst)
+                    store.put(mst, asdict(CompanyProfile(mst=mst, company_name_vi=name, status="login_fail")))
                     continue
 
-                profiles.append(profile)
+                # Tên cào được ưu tiên; nếu trống thì lấy tên công ty từ file input.
+                if not profile.company_name_vi and name:
+                    profile.company_name_vi = name
                 logout(page)
-                checkpoint.mark_done(mst)
+                store.put(mst, asdict(profile))
                 processed += 1
             except Exception:  # noqa: BLE001 - cố ý bắt rộng để 1 MST lỗi không làm hỏng cả lô
                 logger.exception("Lỗi khi xử lý MST %s, bỏ qua và tiếp tục.", mst)
@@ -126,12 +154,19 @@ def run(settings: Settings) -> int:
                     page.screenshot(path=str(settings.error_screenshot_dir / f"{mst}.png"))
                 except Exception:  # noqa: BLE001
                     pass
-                profiles.append(CompanyProfile(mst=mst, status="scrape_error"))
+                store.put(mst, asdict(CompanyProfile(mst=mst, company_name_vi=name, status="scrape_error")))
 
             random_delay(settings.delay_min_seconds, settings.delay_max_seconds)
 
         browser.close()
 
+    # Ghi Excel từ TOÀN BỘ bản ghi trong store (gồm cả các đợt trước) theo đúng
+    # thứ tự input -> report đầy đủ dù chạy nhiều lần (resume).
+    profiles = [
+        _profile_from_record(store.get(mst))
+        for mst, _ in entries
+        if store.get(mst) is not None
+    ]
     write_excel(profiles, settings.output_xlsx_path)
     return processed
 

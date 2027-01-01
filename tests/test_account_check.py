@@ -31,7 +31,9 @@ def test_check_logins_against_mock(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     with MockCovciServer() as server:
         input_csv = tmp_path / "tk.csv"
         input_csv.write_text(
-            "MST\n0000000001\n0000000002\n0000000003\n0000000004\n", encoding="utf-8"
+            "MST,Tên công ty\n0000000001,Công ty Một\n0000000002,Công ty Hai\n"
+            "0000000003,Công ty Ba\n0000000004,Công ty Bốn\n",
+            encoding="utf-8",
         )
         output_xlsx = tmp_path / "trang_thai.xlsx"
 
@@ -62,8 +64,12 @@ def test_check_logins_against_mock(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
     wb = load_workbook(output_xlsx)
     ws = wb["KiemTraDangNhap"]
-    by_mst = {r[0].value: r[1].value for r in ws.iter_rows(min_row=2)}
-    assert by_mst["0000000001"] == STATUS_ACTIVE
-    assert by_mst["0000000002"] == STATUS_ACTIVE
-    assert by_mst["0000000004"] == STATUS_ACTIVE
-    assert by_mst["0000000003"] == STATUS_EXPIRED
+    # Cột: A=MST, B=Tên công ty, C=Trạng thái, D=Thời điểm, E=Ghi chú.
+    rows = {r[0].value: r for r in ws.iter_rows(min_row=2)}
+    assert rows["0000000001"][2].value == STATUS_ACTIVE
+    assert rows["0000000002"][2].value == STATUS_ACTIVE
+    assert rows["0000000004"][2].value == STATUS_ACTIVE
+    assert rows["0000000003"][2].value == STATUS_EXPIRED
+    # Cột Tên công ty lấy từ file input.
+    assert rows["0000000001"][1].value == "Công ty Một"
+    assert rows["0000000003"][1].value == "Công ty Ba"

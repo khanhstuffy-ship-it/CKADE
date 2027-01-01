@@ -98,3 +98,46 @@ class Checkpoint:
         self._done.clear()
         if self.path.exists():
             self.path.unlink()
+
+
+class ResultStore:
+    """Lưu KẾT QUẢ từng MST (không chỉ 'đã xong') để chạy nhiều đợt an toàn.
+
+    Khác Checkpoint (chỉ nhớ MST nào đã xong): ResultStore giữ cả bản ghi kết
+    quả, nên khi chạy tiếp (resume) đầu ra GỒM CẢ kết quả các đợt trước — không
+    bị thiếu dòng. Dùng cho cả luồng cào (lưu hồ sơ) lẫn luồng kiểm tra đăng nhập
+    (lưu trạng thái). Mỗi bản ghi là 1 dict (nên chứa khóa 'mst' và 'status').
+    """
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self._data: dict[str, dict] = {}
+        self._load()
+
+    def _load(self) -> None:
+        if self.path.exists():
+            try:
+                raw = json.loads(self.path.read_text(encoding="utf-8"))
+                recs = raw.get("records", {})
+                if isinstance(recs, dict):
+                    self._data = {str(k): v for k, v in recs.items() if isinstance(v, dict)}
+            except (json.JSONDecodeError, OSError):
+                self._data = {}
+
+    def get(self, mst: str) -> dict | None:
+        return self._data.get(mst)
+
+    def put(self, mst: str, record: dict) -> None:
+        self._data[mst] = record
+        self._save()
+
+    def records(self) -> list[dict]:
+        """Toàn bộ bản ghi (không bảo đảm thứ tự — người gọi tự sắp theo input)."""
+        return list(self._data.values())
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(
+            json.dumps({"records": self._data}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
