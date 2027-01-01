@@ -1,15 +1,14 @@
 # 05 — Đặc tả REPORT gửi sếp (PO/BA)
 
 > Mục tiêu: chốt **cấu trúc file Excel báo cáo** mà sếp sẽ mở, trả lời đúng 3 câu
-> hỏi sếp đặt ra. Tài liệu này dùng **DỮ LIỆU GIẢ** để minh hoạ layout — KHÔNG
-> chứa MST/tên/SĐT/email thật.
+> hỏi sếp. Dùng **DỮ LIỆU GIẢ** minh hoạ — KHÔNG chứa PII thật.
 >
-> Ngày: 2027-01-01. Trạng thái: **ĐÃ DUYỆT (orchestrator) — bản cập nhật theo
-> quyết định (1)-(4); tên sheet/cột đồng bộ 1-1 với `src/excel.py`.**
+> Ngày: 2027-01-01. Trạng thái: **ĐÃ DUYỆT (orchestrator); đồng bộ 1-1 với
+> `src/excel.py` trên nhánh `feat/fe-report-dashboard` (KHÔNG theo main).**
+> C.1 đã chốt. TongQuan + BarChart + STATUS_LABELS: Frontend làm xong trên nhánh đó.
 >
 > Bối cảnh real-run (orchestrator giữ PII): 28 tài khoản → 6 còn hạn / 22 hết
-> hạn; 6 account cào đủ 10/10 field + 27 liên hệ PIC. Số dưới đây chỉ minh hoạ
-> bố cục, không kèm dữ liệu khách.
+> hạn; 6 account cào đủ 10/10 field + 27 liên hệ PIC. Số minh hoạ, không kèm data khách.
 
 ---
 
@@ -21,62 +20,42 @@
 | 2 | "Thông tin trong mỗi account?" | **TongHop** | 10 field/công ty (1 dòng 1 công ty) |
 | 3 | "Bản tổng hợp" | **TongQuan** (KPI + BarChart) + **DanhBa_PIC** | Dashboard + danh bạ PIC gộp |
 
-Workbook: `CKADE_Report_<YYYYMMDD>.xlsx`. Thứ tự sheet (DUYỆT):
-`TongQuan` → `TongHop` → `DanhBa_PIC`.
+Workbook: `CKADE_Report_<YYYYMMDD>.xlsx`. Thứ tự sheet (khớp code):
+`TongQuan` (sheet 0) → `TongHop` → `DanhBa_PIC`.
 
-> **Lưu ý tên sheet:** bản đề xuất đầu gọi sheet chi tiết là "ChiTietAccount";
-> để spec = code khớp 1-1, dùng đúng tên code hiện tại là **"TongHop"**
-> (`ws.title = "TongHop"`). "ChiTietAccount" chỉ là bí danh mô tả vai trò.
+> Tên sheet chi tiết là **"TongHop"** (`ws.create_sheet("TongHop")`).
+> "ChiTietAccount" chỉ là bí danh mô tả vai trò, không phải tên sheet.
 
 ---
 
-## B. Sheet 1 — "TongQuan" (dashboard, sếp nhìn đầu tiên)
+## B. Sheet 1 — "TongQuan" (dashboard) — ✅ FE ĐÃ LÀM (nhánh feat/fe-report-dashboard)
 
-> **Delta cho Frontend:** `excel.py` hiện CHƯA có sheet này → Frontend thêm mới.
-> Frontend đã nhúng **BarChart phân bố trạng thái** ở đây → **đủ, KHÔNG thêm pie**
-> (quyết định 2).
+Khớp `_write_dashboard()` / `_compute_stats()` / `DASHBOARD_SHEET="TongQuan"`:
 
-**Khối tiêu đề (metadata):**
-```
-Báo cáo thu thập dữ liệu C/O — CKADE
-Ngày chạy        : 2027-01-01 10:30
-Nguồn danh sách  : mst_input.csv (tài khoản sở hữu / được uỷ quyền)
-Tổng MST đưa vào : 28
-```
+- **Tiêu đề:** "BÁO CÁO THU THẬP DỮ LIỆU C/O — VCCI" + "Tạo lúc: dd/mm/yyyy HH:MM".
+- **Khối "TỔNG QUAN" (KPI), 7 dòng** (label | value | %):
+  1. Số công ty (MST) đã xử lý
+  2. • Còn hạn (đăng nhập & lấy được hồ sơ) — có %
+  3. • Hết hạn (không đăng nhập được) — có %
+  4. • Lỗi khi lấy hồ sơ — có %
+  5. Tỉ lệ còn hạn
+  6. Tổng số PIC (người phụ trách / liên hệ)
+  7. TB số PIC / công ty còn hạn
+  - 3 dòng trạng thái tô accent theo `_STATUS_ACCENT`.
+- **BarChart** "Phân bố trạng thái công ty" (cột), nguồn là bảng F/G
+  (Trạng thái | Số công ty) theo `_STATUS_ORDER`.
 
-**Khối KPI (mỗi ô 1 chỉ số, nổi bật trên cùng) — mẫu GIẢ:**
-
-| Chỉ số | Giá trị |
-|---|---|
-| Tổng tài khoản | 28 |
-| ✅ Còn hạn (login OK) | 6 |
-| ❌ Hết hạn (login fail) | 22 |
-| ⚠️ Lỗi khác | 0 |
-| % còn hạn | 21.4% |
-| Tổng PIC thu được (sau merge) | 27 |
-| TB PIC / công ty còn hạn | 4.5 |
-
-**Bảng phân loại trạng thái (nguồn cho BarChart):**
-
-| Trạng thái | Số lượng | Tỷ lệ |
-|---|---|---|
-| Còn hạn | 6 | 21.4% |
-| Hết hạn | 22 | 78.6% |
-| Lỗi khác | 0 | 0% |
-| **Tổng** | **28** | **100%** |
-
-**Ghi chú phạm vi (bắt buộc in cuối sheet):**
-> Chỉ gồm tài khoản công ty sở hữu / được uỷ quyền. Không bao gồm dữ liệu dò từ
-> GACC/hải quan.
+> Quyết định 2: BarChart đã đủ → **không thêm pie**. Ghi chú phạm vi uỷ quyền
+> (loại trừ GACC) nên in ở cuối sheet — *đề xuất FE thêm nếu chưa có*.
 
 ---
 
 ## C. Sheet 2 — "TongHop" (mỗi công ty 1 dòng — "thông tin trong account")
 
-**Cột = `TONGHOP_HEADERS` trong `excel.py` (khớp 1-1, đúng thứ tự):**
+**Cột = `TONGHOP_HEADERS` (khớp 1-1, đúng thứ tự):**
 
-| # | Cột (code) | Ghi chú |
-|---|-----------|---------|
+| # | Cột | Ghi chú |
+|---|-----|---------|
 | 1 | MST | |
 | 2 | Tên tiếng Việt | bỏ tên tiếng Anh + mã DN |
 | 3 | Địa chỉ | |
@@ -86,93 +65,74 @@ Tổng MST đưa vào : 28
 | 7 | SĐT C/O | |
 | 8 | Email C/O | |
 | 9 | Ngành nghề KD | |
-| 10 | Trạng thái | giá trị + tô màu: xem D.1 |
+| 10 | Trạng thái | **hiển thị NHÃN VN** (xem C.1) |
 
-Dữ liệu mẫu GIẢ:
-
-| MST | Tên tiếng Việt | Địa chỉ | SĐT | Email | Người p.trách C/O | SĐT C/O | Email C/O | Ngành nghề KD | Trạng thái |
-|-----|----------------|---------|-----|-------|-------------------|---------|-----------|---------------|-----------|
-| 0100000001 | Công ty TNHH Mẫu An | 12 Đường Giả, Q.1 | 028 1111 1111 | info@maua.test | Nguyễn Văn Giả | 0900 000 001 | co@maua.test | Dệt may | ok |
-| 0100000003 | — | — | — | — | — | — | — | — | login_fail |
-
-**Quy ước:**
-- Dòng OK: điền đủ field lấy được; thiếu field để trống (không "N/A").
-- Dòng lỗi: chỉ MST + Trạng thái; cột khác để trống/`—`.
-- Style (đã có trong `_style_sheet`/`_highlight_status_rows`): freeze hàng tiêu
-  đề (`A2`), auto-filter, header PIC màu cam, dòng lỗi tô đỏ nhạt, zebra.
-
-> **KHÔNG thêm cột "Ghi chú" tự do** (quyết định 3 — giữ gọn, tránh nhầm cột dữ liệu).
+**Quy ước:** dòng OK điền đủ, thiếu field để trống; dòng lỗi chỉ MST + Trạng thái.
+Style đã có: freeze `A2`, auto-filter, header PIC cam, tô màu dòng theo status gốc,
+zebra. **KHÔNG cột "Ghi chú" tự do** (quyết định 3).
 
 ---
 
-## C.1. Giá trị cột "Trạng thái" — cần Frontend/Backend chốt
+## C.1. Giá trị & nhãn cột "Trạng thái" — ✅ ĐÃ CHỐT (orchestrator)
 
-`_highlight_status_rows` tô đỏ mọi dòng có `status != "ok"`. Nhưng sếp đọc nhãn
-"Còn hạn/Hết hạn". Hai lựa chọn (cần chốt để spec=code 1-1):
-- **(khuyến nghị)** giữ giá trị nội bộ `ok` / `login_fail` nhưng **hiển thị nhãn
-  VN**: `ok→"Còn hạn"`, `login_fail→"Hết hạn"`, còn lại→"Lỗi khác"; logic tô màu
-  đổi sang "khác 'Còn hạn' thì coi là lỗi/hết hạn".
-- hoặc KPI ở TongQuan ánh xạ từ giá trị gốc, cột Trạng thái giữ nguyên `ok/login_fail`.
-→ Điểm đồng bộ BẮT BUỘC giữa TongQuan (đếm) và TongHop (giá trị cột).
+**1 chiều:** status NỘI BỘ là nguồn DUY NHẤT cho tô màu + KPI; nhãn VN chỉ để đọc.
+
+| status nội bộ | nhãn hiển thị (STATUS_LABELS) |
+|---|---|
+| `ok` | Còn hạn |
+| `login_fail` | Hết hạn |
+| `scrape_error` | Lỗi lấy hồ sơ |
+
+- Cột Trạng thái ghi `STATUS_LABELS.get(p.status, p.status)` (nhãn).
+- `_highlight_status_rows(statuses, ...)` tô màu theo **status gốc** (không theo nhãn).
+- `_compute_stats` đếm KPI theo status gốc (`_STATUS_ORDER`).
+→ Khớp đúng impl FE hiện tại trên nhánh.
 
 ---
 
 ## D. Sheet 3 — "DanhBa_PIC" (đích chính — 1 liên hệ/dòng, SAU merge)
 
-**Cột = `LIENHE_HEADERS` + cột "Nguồn" (đã duyệt bổ sung):**
+**Cột hiện tại = `LIENHE_HEADERS` (6 cột):**
+MST | Tên công ty | Chức vụ/Phòng | Họ và tên | Điện thoại | Email
 
-| # | Cột | Trạng thái code |
-|---|-----|-----------------|
-| 1 | MST | đã có |
-| 2 | Tên công ty | đã có |
-| 3 | Chức vụ/Phòng | đã có |
-| 4 | Họ và tên | đã có |
-| 5 | Điện thoại | đã có |
-| 6 | Email | đã có |
-| 7 | **Nguồn** | **Delta Frontend: THÊM** (C/O chính \| Lưới danh bạ \| Cơ sở SX) |
-
-Dữ liệu mẫu GIẢ:
-
-| MST | Tên công ty | Chức vụ/Phòng | Họ và tên | Điện thoại | Email | Nguồn |
-|-----|-------------|---------------|-----------|-----------|-------|-------|
-| 0100000001 | Công ty TNHH Mẫu An | Người phụ trách C/O | Nguyễn Văn Giả | 0900 000 001 | co@maua.test | C/O chính |
-| 0100000001 | Công ty TNHH Mẫu An | Trưởng phòng KH-VT | Lê Văn Giả | 0900 000 011 | lvg@maua.test | Lưới danh bạ |
+**DELTA THẬT còn lại — cột "Nguồn" (cột 7):** C/O chính | Lưới danh bạ | Cơ sở SX.
+- Cần **Backend thêm field `source` vào Contact** (merge_contacts biết store gốc),
+  rồi FE thêm header + xuất cột. Orchestrator xếp **sau khi core fix merge**.
 
 **Quy ước:**
 - **PIC trùng:** Backend `merge_contacts()` gộp cùng-người-2-lưới thành 1 dòng đủ
-  → `DanhBa_PIC` là **nguồn SẠCH sau merge**. **KHÔNG tạo sheet "DanhBa_KhuTrung"**
-  (quyết định 1).
-- Thiếu tên → để TRỐNG (KHÔNG "Valued Customer").
+  → DanhBa_PIC là **nguồn SẠCH sau merge**. KHÔNG sheet "DanhBa_KhuTrung" (QĐ 1).
+- Thiếu tên → để TRỐNG (không "Valued Customer").
 - "Tổng PIC" ở TongQuan = số dòng DanhBa_PIC sau merge (phải khớp).
 
 ---
 
-## E. User story + Acceptance Criteria (cho report)
+## E. User story + Acceptance Criteria
 
 ### US-R1 (P0) — Sếp biết ngay account nào còn hạn
-- [ ] TongQuan hiển thị KPI: tổng, còn hạn, hết hạn, lỗi khác, % còn hạn.
-- [ ] Số KPI = đúng số dòng tương ứng ở TongHop (khớp tuyệt đối).
-- [ ] Có bảng phân loại trạng thái + BarChart.
+- [ ] TongQuan KPI: tổng, còn hạn, hết hạn, lỗi lấy hồ sơ, % còn hạn. *(FE done)*
+- [ ] Số KPI = đúng số dòng tương ứng ở TongHop (khớp tuyệt đối, theo status gốc).
+- [ ] Có bảng trạng thái + BarChart. *(FE done)*
 
 ### US-R2 (P0) — Sếp xem thông tin từng account
-- [ ] Mỗi công ty 1 dòng, đủ 10 cột theo `TONGHOP_HEADERS`.
+- [ ] Mỗi công ty 1 dòng, đủ 10 cột `TONGHOP_HEADERS`.
 - [ ] Dòng lỗi không bịa dữ liệu; chỉ MST + Trạng thái.
-- [ ] Tên tiếng Việt; không có cột tên EN / mã DN / Ghi chú tự do.
-- [ ] Tô màu trạng thái + auto-filter + freeze tiêu đề (đã có trong excel.py).
+- [ ] Tên tiếng Việt; không cột tên EN / mã DN / Ghi chú tự do.
+- [ ] Cột Trạng thái là nhãn VN; tô màu & KPI theo status gốc (C.1).
 
 ### US-R3 (P0) — Sếp có danh bạ PIC để liên hệ
 - [ ] Mỗi liên hệ 1 dòng, có MST + tên công ty để truy ngược.
-- [ ] Có cột "Nguồn" (C/O chính / Lưới danh bạ / Cơ sở SX).
 - [ ] Danh bạ là bản SAU `merge_contacts()` (không trùng cùng-người).
-- [ ] SĐT/email giữ định dạng gốc, không mất số 0 đầu (ghi dạng text).
+- [ ] SĐT/email giữ định dạng gốc, không mất số 0 đầu.
+- [ ] *(chờ Backend)* cột "Nguồn" (C/O chính / Lưới danh bạ / Cơ sở SX).
 
-### US-R4 (P1) — Báo cáo tự giải thích & truy nguồn
-- [ ] TongQuan có metadata: ngày chạy, nguồn file, tổng MST.
-- [ ] Ghi chú phạm vi uỷ quyền (loại trừ GACC) cuối TongQuan.
+### US-R4 (P1) — Báo cáo tự giải thích
+- [ ] TongQuan có tiêu đề + thời điểm tạo. *(FE done)*
+- [ ] Ghi chú phạm vi uỷ quyền (loại trừ GACC) cuối TongQuan. *(đề xuất FE thêm)*
 - [ ] Tên file: `CKADE_Report_<YYYYMMDD>.xlsx`.
 
 ### US-R5 (P2) — An toàn PII
-- [ ] Report KHÔNG commit vào repo (ở `data/output/`, đã .gitignore).
+- [ ] Report KHÔNG commit (ở `data/output/`, đã .gitignore).
 - [ ] Không PII thật trong docs/tests/source.
 
 ---
@@ -181,24 +141,25 @@ Dữ liệu mẫu GIẢ:
 
 | Mã | Rủi ro | Xử lý |
 |----|--------|-------|
-| R-01 | Excel đổi định dạng SĐT/email (mất số 0, số mũ) | Ghi dạng text, canh trái |
-| R-02 | KPI TongQuan lệch TongHop/DanhBa_PIC | Tính KPI TỪ dữ liệu đã ghi, không tính tay; khớp số |
-| R-03 | PIC trùng làm sếp gọi nhiều lần | Đã xử lý bằng `merge_contacts()` Backend; DanhBa_PIC là nguồn sạch |
-| R-04 | Dòng hết hạn gây hiểu nhầm "không có data công ty" | `—` + màu đỏ nhạt + chú thích màu ở TongQuan |
+| R-01 | Excel đổi định dạng SĐT/email | Ghi dạng text, canh trái |
+| R-02 | KPI TongQuan lệch TongHop/DanhBa_PIC | Tính KPI từ dữ liệu đã ghi theo status gốc; khớp số |
+| R-03 | PIC trùng | Đã xử lý bằng `merge_contacts()`; DanhBa_PIC là nguồn sạch |
+| R-04 | Dòng hết hạn hiểu nhầm "không có data" | `—` + màu + chú thích màu ở TongQuan |
 | R-05 | Lộ PII khi gửi file | Không commit; bàn giao kênh riêng |
-| R-06 | Spec ≠ code (tên sheet/cột) | Mục A/C/D khoá tên theo `excel.py`; C.1 chốt giá trị Trạng thái |
+| R-06 | Spec ≠ code | Khoá theo nhánh feat/fe-report-dashboard; C.1 đã chốt |
 
 ---
 
 ## G. Quyết định đã chốt (orchestrator, 2027-01-01)
-1. PIC trùng → xử lý bằng `merge_contacts()`, **không** sheet khử trùng riêng.
-2. TongQuan dùng **BarChart** (Frontend đã nhúng), **không** thêm pie.
-3. **Không** thêm cột "Ghi chú" tự do ở TongHop.
-4. **DUYỆT** thứ tự sheet + tên cột; **đồng bộ 1-1 với `excel.py`** (mục A/C/D).
-+ Cột "Nguồn" ở DanhBa_PIC: **duyệt thêm** → Frontend bổ sung.
+1. PIC trùng → `merge_contacts()`, không sheet khử trùng riêng.
+2. TongQuan dùng BarChart, không pie. *(FE done)*
+3. Không thêm cột "Ghi chú" tự do.
+4. Duyệt thứ tự sheet + tên cột; đồng bộ 1-1 với `excel.py` **nhánh feat/fe-report-dashboard**.
+5. C.1: status nội bộ {ok|login_fail|scrape_error} là nguồn cho màu+KPI; nhãn VN chỉ để đọc.
+6. Cột "Nguồn" duyệt thêm → chờ Backend thêm field `source` (sau core fix merge).
 
-## H. Delta còn lại cho Frontend (để spec = code khớp 1-1)
-- [ ] Thêm sheet **TongQuan** (metadata + KPI + bảng trạng thái + BarChart).
-- [ ] Thêm cột **"Nguồn"** vào `LIENHE_HEADERS` (sheet DanhBa_PIC).
-- [ ] Chốt **giá trị cột Trạng thái** (mục C.1) + đồng bộ logic tô màu & KPI.
-- [ ] Đảm bảo DanhBa_PIC xuất từ danh bạ **sau `merge_contacts()`**.
+## H. Trạng thái delta
+- [x] Sheet TongQuan (metadata + KPI + BarChart) — **FE done** (9c29e06 / e07394f).
+- [x] STATUS_LABELS + tô màu/KPI theo status gốc — **FE done**, khớp C.1.
+- [ ] Cột "Nguồn" ở DanhBa_PIC — **chờ Backend** thêm `Contact.source`, rồi FE thêm cột.
+- [ ] *(nhỏ)* Ghi chú phạm vi uỷ quyền cuối TongQuan — đề xuất FE thêm nếu chưa có.
