@@ -8,7 +8,13 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from src.excel import LIENHE_HEADERS, TONGHOP_HEADERS, write_excel
+from src.excel import (
+    DASHBOARD_SHEET,
+    LIENHE_HEADERS,
+    STATUS_LABELS,
+    TONGHOP_HEADERS,
+    write_excel,
+)
 from src.scrape import CompanyProfile, Contact
 
 
@@ -44,7 +50,7 @@ def test_write_excel_creates_two_sheets_with_headers(tmp_path: Path) -> None:
 
     assert output_path.exists()
     wb = load_workbook(output_path)
-    assert wb.sheetnames == ["TongHop", "DanhBa_PIC"]
+    assert wb.sheetnames == [DASHBOARD_SHEET, "TongHop", "DanhBa_PIC"]
 
     ws_tonghop = wb["TongHop"]
     assert [c.value for c in ws_tonghop[1]] == TONGHOP_HEADERS
@@ -61,7 +67,42 @@ def test_write_excel_with_empty_list_still_creates_valid_file(tmp_path: Path) ->
     write_excel([], output_path)
     wb = load_workbook(output_path)
     assert wb["TongHop"].max_row == 1  # chỉ có header
-    assert wb.sheetnames == ["TongHop", "DanhBa_PIC"]
+    assert wb.sheetnames == [DASHBOARD_SHEET, "TongHop", "DanhBa_PIC"]
+
+
+def test_dashboard_sheet_counts_status_and_pic(tmp_path: Path) -> None:
+    # TongQuan phải đếm đúng còn hạn / hết hạn / lỗi + tổng PIC.
+    profiles = [
+        CompanyProfile(
+            mst="0000000000", company_name_vi="Co A", status="ok",
+            contacts=[Contact(mst="0000000000"), Contact(mst="0000000000")],
+        ),
+        CompanyProfile(mst="0000000001", company_name_vi="Co B", status="ok",
+                       contacts=[Contact(mst="0000000001")]),
+        CompanyProfile(mst="0000000002", status="login_fail"),
+        CompanyProfile(mst="0000000003", status="scrape_error"),
+    ]
+    output_path = tmp_path / "dash.xlsx"
+    write_excel(profiles, output_path)
+    wb = load_workbook(output_path)
+    assert wb.sheetnames[0] == DASHBOARD_SHEET  # dashboard ở đầu
+
+    ws = wb[DASHBOARD_SHEET]
+    flat = [c.value for row in ws.iter_rows() for c in row if c.value is not None]
+    # Tổng công ty = 4, còn hạn = 2, hết hạn = 1, lỗi = 1, tổng PIC = 3.
+    assert 4 in flat and 3 in flat
+    # Nhãn trạng thái dễ đọc xuất hiện trong bảng biểu đồ.
+    assert STATUS_LABELS["ok"] in flat
+    assert STATUS_LABELS["login_fail"] in flat
+
+
+def test_tonghop_status_shows_friendly_label(tmp_path: Path) -> None:
+    profiles = [CompanyProfile(mst="0000000000", company_name_vi="Co", status="login_fail")]
+    output_path = tmp_path / "label.xlsx"
+    write_excel(profiles, output_path)
+    wb = load_workbook(output_path)
+    ws = wb["TongHop"]
+    assert ws.cell(row=2, column=10).value == STATUS_LABELS["login_fail"]
 
 
 def test_write_excel_highlights_failed_rows(tmp_path: Path) -> None:
