@@ -9,6 +9,9 @@ Ba sheet (thứ tự để sếp mở ra thấy tổng quan trước):
   - "TongHop":    mỗi công ty 1 dòng; nhóm cột PIC (C/O) tô màu nổi bật,
                   cả dòng tô theo trạng thái (còn hạn / hết hạn / lỗi).
   - "DanhBa_PIC": toàn bộ danh bạ liên hệ/nhân sự gộp lại (đích chính).
+
+Ngoài .xlsx, module còn xuất JSON (write_json) cùng dữ liệu + khối summary,
+để report viewer HTML / test / tích hợp khác đọc mà không cần mở Excel.
 """
 from __future__ import annotations
 
@@ -334,4 +337,70 @@ def write_excel(profiles: list[CompanyProfile], output_path: Path) -> None:
     logger.info(
         "Đã ghi %d công ty / %d liên hệ (PIC) vào %s",
         len(profiles), n_contacts, output_path,
+    )
+
+
+# ---------------------------------------------------------------------------
+# JSON export — cùng dữ liệu, cho report viewer HTML / test / tích hợp khác.
+# Schema BÁM theo CompanyProfile/Contact (hợp đồng Backend) — không thêm field
+# ngoài hợp đồng; chỉ bổ sung status_label (nhãn dễ đọc) + khối summary.
+# ---------------------------------------------------------------------------
+def build_report_dict(profiles: list[CompanyProfile]) -> dict:
+    """Dựng dict báo cáo (summary + companies + contacts phẳng) từ profiles."""
+    from dataclasses import asdict
+
+    stats = _compute_stats(profiles)
+    by = stats["by_status"]
+    total = stats["total"]
+
+    def _pct(n: int) -> float:
+        return round(n / total * 100, 1) if total else 0.0
+
+    companies: list[dict] = []
+    contacts_flat: list[dict] = []
+    for p in profiles:
+        companies.append({
+            "mst": p.mst,
+            "company_name_vi": p.company_name_vi,
+            "address": p.address,
+            "phone": p.phone,
+            "email": p.email,
+            "co_name": p.co_name,
+            "co_phone": p.co_phone,
+            "co_email": p.co_email,
+            "business_lines": p.business_lines,
+            "status": p.status,
+            "status_label": STATUS_LABELS.get(p.status, p.status),
+            "contacts": [asdict(c) for c in p.contacts],
+        })
+        contacts_flat.extend(asdict(c) for c in p.contacts)
+
+    return {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "summary": {
+            "total_companies": total,
+            "con_han": by[STATUS_OK],
+            "het_han": by[STATUS_LOGIN_FAIL],
+            "loi": by[STATUS_SCRAPE_ERROR],
+            "con_han_pct": _pct(by[STATUS_OK]),
+            "total_pic": stats["total_pic"],
+            "avg_pic_per_con_han": round(stats["avg_pic_per_ok"], 1),
+        },
+        "companies": companies,
+        "contacts": contacts_flat,
+    }
+
+
+def write_json(profiles: list[CompanyProfile], output_path: Path) -> None:
+    """Ghi báo cáo ra JSON (UTF-8, giữ nguyên tiếng Việt, indent 2)."""
+    import json
+
+    data = build_report_dict(profiles)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    logger.info(
+        "Đã ghi JSON %d công ty / %d liên hệ vào %s",
+        data["summary"]["total_companies"], len(data["contacts"]), output_path,
     )

@@ -10,7 +10,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from src.excel import write_excel
+from src.excel import write_excel, write_json
 from src.scrape import CompanyProfile, Contact
 
 
@@ -81,8 +81,12 @@ def _mock_profiles() -> list[CompanyProfile]:
 
 def main() -> None:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("data/output/mau_bao_cao_MOCK.xlsx")
-    write_excel(_mock_profiles(), out)
+    profiles = _mock_profiles()
+    write_excel(profiles, out)
+    out_json = out.with_suffix(".json")
+    write_json(profiles, out_json)
     print(f"Đã tạo báo cáo MẪU (dữ liệu GIẢ) tại: {out.resolve()}")
+    print(f"JSON kèm theo (cho report viewer): {out_json.resolve()}")
 
 
 if __name__ == "__main__":
