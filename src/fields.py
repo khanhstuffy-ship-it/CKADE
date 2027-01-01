@@ -73,11 +73,27 @@ CONTACT_STORE_SUFFIXES: tuple[str, ...] = (
     "strBranch",
 )
 
+# Trong các store danh bạ, đây là store CƠ SỞ SX / CHI NHÁNH (gốc = "Cơ sở SX");
+# còn lại (strPerson*) là store NGƯỜI (gốc = "Lưới danh bạ"). Dùng để gán Contact.source.
+FACILITY_STORE_SUFFIXES: tuple[str, ...] = (
+    "strProductionFacility1", "strProductionFacility2", "strBranch",
+)
+
 # Khóa field trong mỗi bản ghi store "người" (thử lần lượt, không phân biệt hoa/thường).
+# LƯU Ý phủ khóa: đây là nơi DUY NHẤT để khai báo các tên cột đồng nghĩa. Nếu trên
+# trang thật một lưới đặt sđt/email dưới tên cột KHÁC các khóa dưới đây thì liên hệ
+# sẽ bị đọc RỖNG (triệu chứng "liên hệ thiếu sđt/email"). scrape._record_to_contact
+# ghi log DANH SÁCH KHÓA (không ghi giá trị) khi gặp liên hệ thiếu cả sđt lẫn email,
+# để bổ sung đúng tên cột thật vào đây khi cần.
+# (KHÔNG thêm "Name" vào đây: "Name" là tên CƠ SỞ trong store cơ sở SX, xem
+# FACILITY_KEY_COMPANY — thêm vào sẽ lấy nhầm tên cơ sở làm tên người.)
 PERSON_KEY_NAME: tuple[str, ...] = ("FullName", "PersonName")
 PERSON_KEY_ROLE: tuple[str, ...] = ("Position", "Title", "Role", "Department")
-PERSON_KEY_PHONE: tuple[str, ...] = ("Tel", "Phone", "Mobile", "PhoneNumber")
-PERSON_KEY_EMAIL: tuple[str, ...] = ("Email", "Mail")
+PERSON_KEY_PHONE: tuple[str, ...] = (
+    "Tel", "Phone", "Mobile", "PhoneNumber",
+    "Telephone", "MobilePhone", "CellPhone", "PhoneNo", "ContactPhone", "ContactTel",
+)
+PERSON_KEY_EMAIL: tuple[str, ...] = ("Email", "Mail", "EmailAddress", "ContactEmail")
 
 # Bản ghi "cơ sở sản xuất"/chi nhánh: tên cơ sở + người phụ trách riêng.
 FACILITY_KEY_COMPANY: tuple[str, ...] = ("Name", "CompanyName", "FactoryName", "FacilityName")

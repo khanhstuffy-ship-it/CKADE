@@ -96,7 +96,7 @@ def build_variants() -> list[Variant]:
         "company_name_vi": "Công ty Mô Phỏng 1", "address": "12 Đường Giả Lập, Q1",
         "phone": "02800000001", "email": "cty1@mp.test", "co_name": "Nguyễn Mô Phỏng A",
         "co_phone": "0900000001", "co_email": "pic1@mp.test", "business_lines": "Sản xuất đồ gỗ",
-    }, {"a1@mp.test"}))
+    }, {"a1@mp.test", "pic1@mp.test"}))  # PIC chính giờ cũng là 1 liên hệ (source C/O chính)
 
     # V2 — PIC dùng id TRẦN (không tiền tố), general có tiền tố khác.
     html = _page(
@@ -109,7 +109,7 @@ def build_variants() -> list[Variant]:
         "company_name_vi": "Công ty Mô Phỏng 2", "address": "45 Đường GL, Q3",
         "phone": "02800000002", "email": "cty2@mp.test", "co_name": "Lê Mô Phỏng B",
         "co_phone": "0900000002", "co_email": "pic2@mp.test", "business_lines": "Dệt may",
-    }, set()))
+    }, {"pic2@mp.test"}))  # PIC chính phát thành liên hệ (source C/O chính)
 
     # V3 — thiếu hẳn khối PIC + không có store nào.
     html = _page(
@@ -133,7 +133,7 @@ def build_variants() -> list[Variant]:
         "company_name_vi": "Công ty Mô Phỏng 4", "address": "90 Đường GL , Q10",
         "phone": "0280 0000 004", "email": "cty4@mp.test", "co_name": "Phạm Mô Phỏng D",
         "co_phone": "0900000004", "co_email": "pic4@mp.test", "business_lines": "",
-    }, set()))
+    }, {"pic4@mp.test"}))  # PIC chính phát thành liên hệ (source C/O chính)
 
     # V5 — lưới "cơ sở sản xuất": company lấy theo từng dòng (Name), người = ContactPerson.
     html = _page(
@@ -211,7 +211,7 @@ def build_variants() -> list[Variant]:
         "company_name_vi": "Công ty Mô Phỏng 10", "address": "10 GL",
         "phone": "02800000010", "email": "congty10@mp.test", "co_name": "Trịnh Mười",
         "co_phone": "0900000010", "co_email": "pic10@mp.test", "business_lines": "",
-    }, set()))
+    }, {"pic10@mp.test"}))  # PIC chính phát thành liên hệ (source C/O chính)
 
     # V11 — bản ghi store THIẾU Email (chỉ chức vụ + tên + SĐT): vẫn bắt liên hệ.
     html = _page(
@@ -237,6 +237,37 @@ def build_variants() -> list[Variant]:
     V.append(Variant("v12_dedup_across_stores", html, {
         "company_name_vi": "Công ty Mô Phỏng 12", **_empty(),
     }, {"l12@mp.test"}))
+
+    # V13 — khóa store dùng TÊN CỘT ĐỒNG NGHĨA (MobilePhone/EmailAddress) thay cho
+    # Tel/Email. Tái hiện liên hệ BỊ ĐỌC RỖNG do phủ khóa hẹp (gap loại b). Phải
+    # bắt được nhờ PERSON_KEY_PHONE/EMAIL đã mở rộng trong src/fields.py.
+    html = _page(
+        field_input(FIELD_COMPANY_NAME_VI, "Công ty Mô Phỏng 13", PFX)
+        + ext_store_script([
+            {"storeId": PFX + "strPerson2", "title": "NV làm thủ tục C/O",
+             "rows": [{"Position": "NV", "FullName": "Đinh Mười Ba",
+                       "MobilePhone": "0911000013", "EmailAddress": "m13@mp.test"}]},
+        ])
+    )
+    V.append(Variant("v13_key_synonyms", html, {
+        "company_name_vi": "Công ty Mô Phỏng 13", **_empty(),
+    }, {"m13@mp.test"}))
+
+    # V14 — CƠ SỞ SX: sđt/email người phụ trách dưới cột ContactPhone/ContactEmail
+    # (không phải Tel/Email). Đây chính là ca "4/27 PIC Cơ sở SX thiếu sđt/email":
+    # trước đây phủ khóa hẹp -> đọc rỗng. Phải bắt được nhờ fields mở rộng.
+    html = _page(
+        field_input(FIELD_COMPANY_NAME_VI, "Công ty Mô Phỏng 14", PFX)
+        + ext_store_script([
+            {"storeId": PFX + "strProductionFacility1", "title": "Cơ sở sản xuất",
+             "rows": [{"Name": "Cơ sở SX 14A", "Address": "Lô 14",
+                       "ContactPerson": "Hồ Mười Bốn",
+                       "ContactPhone": "0911000014", "ContactEmail": "f14@mp.test"}]},
+        ])
+    )
+    V.append(Variant("v14_facility_contact_keys", html, {
+        "company_name_vi": "Công ty Mô Phỏng 14", **_empty(),
+    }, {"f14@mp.test"}))
 
     return V
 

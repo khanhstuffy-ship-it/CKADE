@@ -30,6 +30,12 @@ logger = get_logger(__name__)
 # ---------------------------------------------------------------------------
 # Kiểu dữ liệu đầu ra
 # ---------------------------------------------------------------------------
+# Nhãn NGUỒN của một liên hệ (gốc lưới). Dùng cho cột "Nguồn" ở DanhBa_PIC.
+SOURCE_PIC = "C/O chính"        # người phụ trách C/O chính (field đơn txtContactPerson...)
+SOURCE_GRID = "Lưới danh bạ"    # store người: lãnh đạo ký / NV thủ tục / NV uỷ quyền
+SOURCE_FACILITY = "Cơ sở SX"    # store cơ sở sản xuất / chi nhánh
+
+
 @dataclass
 class Contact:
     """Một dòng trong sheet 'DanhBa_PIC' (xem docs/02 mục H)."""
@@ -40,6 +46,9 @@ class Contact:
     name: str = ""
     phone: str = ""
     email: str = ""
+    # Gốc của liên hệ: SOURCE_PIC | SOURCE_GRID | SOURCE_FACILITY. Mặc định ""
+    # để KHÔNG phá contract cũ (bản ghi ResultStore/JSON không có khóa này vẫn dựng được).
+    source: str = ""
 
 
 @dataclass
@@ -56,6 +65,9 @@ class CompanyProfile:
     co_email: str = ""
     business_lines: str = ""
     status: str = "ok"  # "ok" | "login_fail" | "scrape_error"
+    # Cảnh báo self-check (0 token): thiếu field / 0 PIC / login_fail... Người tự
+    # đọc khỏi cần AI soi. Mặc định "" -> không phá contract cũ.
+    warnings: str = ""
     contacts: list[Contact] = field(default_factory=list)
 
 
@@ -132,21 +144,30 @@ _JS_SCRAPE_STORES = r"""
 
 
 def _pick(record: dict, keys: tuple[str, ...]) -> str:
-    """Lấy giá trị đầu tiên khác rỗng theo danh sách khóa (không phân biệt hoa/thường)."""
+    """Lấy giá trị đầu tiên khác rỗng theo danh sách khóa (không phân biệt hoa/thường).
+
+    QUAN TRỌNG: bỏ qua giá trị RỖNG hoặc CHỈ-KHOẢNG-TRẮNG để còn thử khóa dự phòng
+    kế tiếp. (Bug cũ: khóa đầu chứa "   " được coi là "có giá trị" nên short-circuit,
+    rồi strip ra "" -> che mất khóa sau có dữ liệu thật, vd Tel="  " che Mobile.)
+    """
     low = {str(k).lower(): v for k, v in record.items()}
     for k in keys:
         v = low.get(k.lower())
-        if v not in (None, ""):
-            return str(v).replace("\xa0", " ").strip()
+        if v is None:
+            continue
+        s = str(v).replace("\xa0", " ").strip()
+        if s:
+            return s
     return ""
 
 
-def _record_to_contact(record: dict, mst: str, default_company: str) -> Contact:
+def _record_to_contact(record: dict, mst: str, default_company: str, source: str = "") -> Contact:
     """Đổi một bản ghi store thành Contact.
 
     - Store "người": có FullName -> name=FullName, company=công ty hồ sơ.
     - Store "cơ sở SX"/chi nhánh: không có FullName -> name=người phụ trách,
       company=tên cơ sở (lấy theo từng dòng).
+    `source` = gốc lưới (SOURCE_GRID | SOURCE_FACILITY), gán vào Contact.source.
     """
     name = _pick(record, fields.PERSON_KEY_NAME)
     company = default_company
@@ -162,6 +183,7 @@ def _record_to_contact(record: dict, mst: str, default_company: str) -> Contact:
         name=name,
         phone=_pick(record, fields.PERSON_KEY_PHONE),
         email=_pick(record, fields.PERSON_KEY_EMAIL),
+        source=source,
     )
 
 
@@ -188,13 +210,66 @@ def scrape_grids(page: "object", mst: str, default_company: str) -> list[Contact
     for store in stores:
         if not _is_contact_store(store):
             continue
+        sid = str(store.get("storeId", ""))
+        # Gốc lưới: cơ sở SX/chi nhánh -> SOURCE_FACILITY; còn lại -> SOURCE_GRID.
+        source = SOURCE_FACILITY if any(
+            sid.endswith(suf) for suf in fields.FACILITY_STORE_SUFFIXES
+        ) else SOURCE_GRID
         for rec in store.get("rows", []) or []:
             if not isinstance(rec, dict):
                 continue
-            c = _record_to_contact(rec, mst, default_company)
+            c = _record_to_contact(rec, mst, default_company, source)
             if c.name or c.phone or c.email:
+                # CHẨN ĐOÁN (quyết định "site trống" vs "scrape bỏ sót"): liên hệ
+                # có TÊN nhưng thiếu CẢ sđt lẫn email. Ghi DANH SÁCH KHÓA của bản
+                # ghi (KHÔNG ghi giá trị -> không lộ PII) kèm storeId. Nếu log cho
+                # thấy có cột dạng phone/mail mà ta CHƯA map -> do scrape (bổ sung
+                # khóa vào src/fields.py); nếu bản ghi vốn không có cột phone/email
+                # -> dữ liệu trên site để trống thật.
+                if c.name and not c.phone and not c.email:
+                    logger.info(
+                        "MST %s: 1 liên hệ thiếu sđt & email; store=%s khóa bản ghi=%s",
+                        mst, sid, sorted(str(k) for k in rec.keys()),
+                    )
                 contacts.append(c)
     return contacts
+
+
+def merge_contacts(contacts: list[Contact]) -> list[Contact]:
+    """Gộp các liên hệ CÙNG (công ty, tên) xuất hiện ở nhiều lưới.
+
+    Trên trang thật một người có thể nằm ở nhiều lưới (vd lãnh đạo ký hồ sơ kiêm
+    NV đi làm thủ tục C/O), mà mỗi lưới để LỘ tập cột khác nhau — lưới này có cột
+    Email, lưới kia không. Nếu chỉ khử trùng theo tuple đầy đủ (company,name,phone,
+    email) thì sinh ra DÒNG PARTIAL trùng tên thiếu sđt/email (đúng triệu chứng
+    4/27 liên hệ thiếu). Hàm này thay bằng gộp theo (công ty, tên): điền các ô còn
+    trống từ bản ghi khác, giữ thứ tự xuất hiện đầu tiên.
+
+    Liên hệ KHÔNG có tên (vd dòng cơ sở SX chỉ có tên cơ sở) được giữ nguyên và
+    khử trùng theo tuple đầy đủ như cũ (không gộp nhầm nhiều cơ sở với nhau).
+    """
+    out: list[Contact] = []
+    by_name: dict[tuple[str, str], Contact] = {}
+    seen_exact: set[tuple[str, str, str, str]] = set()
+    for c in contacts:
+        if c.name:
+            key = (c.company, c.name)
+            existing = by_name.get(key)
+            if existing is not None:
+                existing.role = existing.role or c.role
+                existing.phone = existing.phone or c.phone
+                existing.email = existing.email or c.email
+                existing.source = existing.source or c.source
+                continue
+            by_name[key] = c
+            out.append(c)
+        else:
+            k = (c.company, c.name, c.phone, c.email)
+            if k in seen_exact:
+                continue
+            seen_exact.add(k)
+            out.append(c)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -228,20 +303,27 @@ def scrape_profile(page: "object", mst: str) -> CompanyProfile:
     profile.co_phone = read_field(page, fields.FIELD_CO_PHONE)
     profile.co_email = read_field(page, fields.FIELD_CO_EMAIL)
 
-    # 4: danh bạ lưới, khử trùng theo (company, name, phone, email)
-    seen: set[tuple[str, str, str, str]] = set()
-    collected: list[Contact] = []
+    # 4: danh bạ lưới, GỘP theo (company, name) để không sinh dòng partial trùng
+    # tên thiếu sđt/email (xem merge_contacts).
     try:
-        for c in scrape_grids(page, mst, company):
-            k = (c.company, c.name, c.phone, c.email)
-            if k in seen:
-                continue
-            seen.add(k)
-            collected.append(c)
+        raw_contacts = scrape_grids(page, mst, company)
     except Exception:  # noqa: BLE001
         logger.warning("MST %s: lỗi khi đọc lưới danh bạ — vẫn giữ phần field đơn.", mst)
+        raw_contacts = []
 
-    profile.contacts = collected
+    # PIC CHÍNH (người phụ trách C/O, field đơn) cũng là một liên hệ của DanhBa_PIC,
+    # gốc = SOURCE_PIC. Đặt ĐẦU danh sách để merge_contacts coi là bản canonical:
+    # nếu cùng người này còn xuất hiện trong lưới, nguồn "C/O chính" được giữ và các
+    # ô trống được điền thêm từ lưới.
+    pic_first: list[Contact] = []
+    if profile.co_name or profile.co_phone or profile.co_email:
+        pic_first.append(Contact(
+            mst=profile.mst, company=company, role="Người phụ trách C/O",
+            name=profile.co_name, phone=profile.co_phone, email=profile.co_email,
+            source=SOURCE_PIC,
+        ))
+
+    profile.contacts = merge_contacts(pic_first + raw_contacts)
 
     # Sanity: không đọc được cả TÊN lẫn MST trên trang => gần như chắc chưa ở
     # đúng trang hồ sơ (hoặc Ext.Net chưa render). Đánh dấu để thấy rõ, đừng ghi
