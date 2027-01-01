@@ -158,6 +158,33 @@ def test_scrape_profile_merges_same_person_across_grids(page) -> None:
     assert same[0].email == "gop@example.test"
 
 
+def _mock_all_three_sources() -> str:
+    body = (
+        field_input(FIELD_COMPANY_NAME_VI, "Công ty Nguồn", _PFX)
+        + field_input(FIELD_CO_NAME, "PIC Chính")
+        + field_input(FIELD_CO_PHONE, "0900000000")
+        + field_input(FIELD_CO_EMAIL, "pic@src.test")
+        + ext_store_script([
+            {"storeId": _PFX + "strPerson1", "title": "Lãnh đạo ký", "rows": [
+                {"Position": "GĐ", "FullName": "Người Lưới", "Tel": "0911", "Email": "grid@src.test"},
+            ]},
+            {"storeId": _PFX + "strProductionFacility1", "title": "Cơ sở SX", "rows": [
+                {"Name": "CS 1", "ContactPerson": "Người CS", "Tel": "0922", "Email": "fac@src.test"},
+            ]},
+        ])
+    )
+    return f'<!doctype html><html lang="vi"><body>{body}</body></html>'
+
+
+def test_scrape_profile_sets_source_for_each_origin(page) -> None:
+    page.set_content(_mock_all_three_sources())
+    profile = scrape_profile(page, mst="0")
+    by_email = {c.email: c.source for c in profile.contacts}
+    assert by_email["pic@src.test"] == "C/O chính"
+    assert by_email["grid@src.test"] == "Lưới danh bạ"
+    assert by_email["fac@src.test"] == "Cơ sở SX"
+
+
 def test_scrape_profile_assembles_everything(page) -> None:
     page.set_content(_mock_profile())
     profile: CompanyProfile = scrape_profile(page, mst="9999999999")
@@ -171,5 +198,12 @@ def test_scrape_profile_assembles_everything(page) -> None:
     assert profile.business_lines == "Sản xuất thiết bị"
     # MST đọc được trên trang (txtTaxCode) ghi đè MST đầu vào.
     assert profile.mst == "0000000000"
-    assert len(profile.contacts) == 2
+    # 3 liên hệ: PIC chính (source C/O chính) + 2 người trong lưới (source Lưới danh bạ).
+    assert len(profile.contacts) == 3
+    pic = [c for c in profile.contacts if c.source == "C/O chính"]
+    assert len(pic) == 1
+    assert pic[0].name == "Nguyễn Văn A"
+    assert pic[0].email == "pic@example.test"
+    grid = [c for c in profile.contacts if c.source == "Lưới danh bạ"]
+    assert len(grid) == 2
     assert profile.status == "ok"

@@ -96,7 +96,7 @@ def build_variants() -> list[Variant]:
         "company_name_vi": "Công ty Mô Phỏng 1", "address": "12 Đường Giả Lập, Q1",
         "phone": "02800000001", "email": "cty1@mp.test", "co_name": "Nguyễn Mô Phỏng A",
         "co_phone": "0900000001", "co_email": "pic1@mp.test", "business_lines": "Sản xuất đồ gỗ",
-    }, {"a1@mp.test"}))
+    }, {"a1@mp.test", "pic1@mp.test"}))  # PIC chính giờ cũng là 1 liên hệ (source C/O chính)
 
     # V2 — PIC dùng id TRẦN (không tiền tố), general có tiền tố khác.
     html = _page(
@@ -109,7 +109,7 @@ def build_variants() -> list[Variant]:
         "company_name_vi": "Công ty Mô Phỏng 2", "address": "45 Đường GL, Q3",
         "phone": "02800000002", "email": "cty2@mp.test", "co_name": "Lê Mô Phỏng B",
         "co_phone": "0900000002", "co_email": "pic2@mp.test", "business_lines": "Dệt may",
-    }, set()))
+    }, {"pic2@mp.test"}))  # PIC chính phát thành liên hệ (source C/O chính)
 
     # V3 — thiếu hẳn khối PIC + không có store nào.
     html = _page(
@@ -133,7 +133,7 @@ def build_variants() -> list[Variant]:
         "company_name_vi": "Công ty Mô Phỏng 4", "address": "90 Đường GL , Q10",
         "phone": "0280 0000 004", "email": "cty4@mp.test", "co_name": "Phạm Mô Phỏng D",
         "co_phone": "0900000004", "co_email": "pic4@mp.test", "business_lines": "",
-    }, set()))
+    }, {"pic4@mp.test"}))  # PIC chính phát thành liên hệ (source C/O chính)
 
     # V5 — lưới "cơ sở sản xuất": company lấy theo từng dòng (Name), người = ContactPerson.
     html = _page(
@@ -211,7 +211,7 @@ def build_variants() -> list[Variant]:
         "company_name_vi": "Công ty Mô Phỏng 10", "address": "10 GL",
         "phone": "02800000010", "email": "congty10@mp.test", "co_name": "Trịnh Mười",
         "co_phone": "0900000010", "co_email": "pic10@mp.test", "business_lines": "",
-    }, set()))
+    }, {"pic10@mp.test"}))  # PIC chính phát thành liên hệ (source C/O chính)
 
     # V11 — bản ghi store THIẾU Email (chỉ chức vụ + tên + SĐT): vẫn bắt liên hệ.
     html = _page(

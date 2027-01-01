@@ -20,6 +20,7 @@ from src.config import Settings, get_settings
 from src.excel import write_excel
 from src.login import login, logout, open_profile
 from src.scrape import CompanyProfile, Contact, scrape_profile
+from src.selfcheck import collect_summary, warnings_text
 from src.utils import ResultStore, get_logger, random_delay, retry
 
 logger = get_logger(__name__)
@@ -63,9 +64,19 @@ def _profile_from_record(d: dict) -> CompanyProfile:
         for k in (
             "mst", "company_name_vi", "address", "phone", "email",
             "co_name", "co_phone", "co_email", "business_lines", "status",
+            "warnings",
         )
     }
     return CompanyProfile(contacts=contacts, **fields)
+
+
+def _finalize_profile(profile: CompanyProfile) -> CompanyProfile:
+    """Chạy self-check (0 token): gắn cột 'Cảnh báo' + ghi log tóm tắt cho người đọc."""
+    profile.warnings = warnings_text(profile)
+    if profile.warnings:
+        logger.warning("MST %s: cảnh báo self-check: %s", profile.mst, profile.warnings)
+    logger.info("MST %s: %s", profile.mst, collect_summary(profile))
+    return profile
 
 
 def run(settings: Settings) -> int:
@@ -138,14 +149,15 @@ def run(settings: Settings) -> int:
                 profile = _login_open_scrape(mst)
                 if profile is None:
                     logger.info("MST %s: login_fail, bỏ qua.", mst)
-                    store.put(mst, asdict(CompanyProfile(mst=mst, company_name_vi=name, status="login_fail")))
+                    store.put(mst, asdict(_finalize_profile(
+                        CompanyProfile(mst=mst, company_name_vi=name, status="login_fail"))))
                     continue
 
                 # Tên cào được ưu tiên; nếu trống thì lấy tên công ty từ file input.
                 if not profile.company_name_vi and name:
                     profile.company_name_vi = name
                 logout(page)
-                store.put(mst, asdict(profile))
+                store.put(mst, asdict(_finalize_profile(profile)))
                 processed += 1
             except Exception:  # noqa: BLE001 - cố ý bắt rộng để 1 MST lỗi không làm hỏng cả lô
                 logger.exception("Lỗi khi xử lý MST %s, bỏ qua và tiếp tục.", mst)
@@ -154,7 +166,8 @@ def run(settings: Settings) -> int:
                     page.screenshot(path=str(settings.error_screenshot_dir / f"{mst}.png"))
                 except Exception:  # noqa: BLE001
                     pass
-                store.put(mst, asdict(CompanyProfile(mst=mst, company_name_vi=name, status="scrape_error")))
+                store.put(mst, asdict(_finalize_profile(
+                    CompanyProfile(mst=mst, company_name_vi=name, status="scrape_error"))))
 
             random_delay(settings.delay_min_seconds, settings.delay_max_seconds)
 

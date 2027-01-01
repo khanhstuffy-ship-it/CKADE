@@ -73,6 +73,12 @@ CONTACT_STORE_SUFFIXES: tuple[str, ...] = (
     "strBranch",
 )
 
+# Trong các store danh bạ, đây là store CƠ SỞ SX / CHI NHÁNH (gốc = "Cơ sở SX");
+# còn lại (strPerson*) là store NGƯỜI (gốc = "Lưới danh bạ"). Dùng để gán Contact.source.
+FACILITY_STORE_SUFFIXES: tuple[str, ...] = (
+    "strProductionFacility1", "strProductionFacility2", "strBranch",
+)
+
 # Khóa field trong mỗi bản ghi store "người" (thử lần lượt, không phân biệt hoa/thường).
 # LƯU Ý phủ khóa: đây là nơi DUY NHẤT để khai báo các tên cột đồng nghĩa. Nếu trên
 # trang thật một lưới đặt sđt/email dưới tên cột KHÁC các khóa dưới đây thì liên hệ

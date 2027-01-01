@@ -30,6 +30,12 @@ logger = get_logger(__name__)
 # ---------------------------------------------------------------------------
 # Kiểu dữ liệu đầu ra
 # ---------------------------------------------------------------------------
+# Nhãn NGUỒN của một liên hệ (gốc lưới). Dùng cho cột "Nguồn" ở DanhBa_PIC.
+SOURCE_PIC = "C/O chính"        # người phụ trách C/O chính (field đơn txtContactPerson...)
+SOURCE_GRID = "Lưới danh bạ"    # store người: lãnh đạo ký / NV thủ tục / NV uỷ quyền
+SOURCE_FACILITY = "Cơ sở SX"    # store cơ sở sản xuất / chi nhánh
+
+
 @dataclass
 class Contact:
     """Một dòng trong sheet 'DanhBa_PIC' (xem docs/02 mục H)."""
@@ -40,6 +46,9 @@ class Contact:
     name: str = ""
     phone: str = ""
     email: str = ""
+    # Gốc của liên hệ: SOURCE_PIC | SOURCE_GRID | SOURCE_FACILITY. Mặc định ""
+    # để KHÔNG phá contract cũ (bản ghi ResultStore/JSON không có khóa này vẫn dựng được).
+    source: str = ""
 
 
 @dataclass
@@ -56,6 +65,9 @@ class CompanyProfile:
     co_email: str = ""
     business_lines: str = ""
     status: str = "ok"  # "ok" | "login_fail" | "scrape_error"
+    # Cảnh báo self-check (0 token): thiếu field / 0 PIC / login_fail... Người tự
+    # đọc khỏi cần AI soi. Mặc định "" -> không phá contract cũ.
+    warnings: str = ""
     contacts: list[Contact] = field(default_factory=list)
 
 
@@ -149,12 +161,13 @@ def _pick(record: dict, keys: tuple[str, ...]) -> str:
     return ""
 
 
-def _record_to_contact(record: dict, mst: str, default_company: str) -> Contact:
+def _record_to_contact(record: dict, mst: str, default_company: str, source: str = "") -> Contact:
     """Đổi một bản ghi store thành Contact.
 
     - Store "người": có FullName -> name=FullName, company=công ty hồ sơ.
     - Store "cơ sở SX"/chi nhánh: không có FullName -> name=người phụ trách,
       company=tên cơ sở (lấy theo từng dòng).
+    `source` = gốc lưới (SOURCE_GRID | SOURCE_FACILITY), gán vào Contact.source.
     """
     name = _pick(record, fields.PERSON_KEY_NAME)
     company = default_company
@@ -170,6 +183,7 @@ def _record_to_contact(record: dict, mst: str, default_company: str) -> Contact:
         name=name,
         phone=_pick(record, fields.PERSON_KEY_PHONE),
         email=_pick(record, fields.PERSON_KEY_EMAIL),
+        source=source,
     )
 
 
@@ -197,10 +211,14 @@ def scrape_grids(page: "object", mst: str, default_company: str) -> list[Contact
         if not _is_contact_store(store):
             continue
         sid = str(store.get("storeId", ""))
+        # Gốc lưới: cơ sở SX/chi nhánh -> SOURCE_FACILITY; còn lại -> SOURCE_GRID.
+        source = SOURCE_FACILITY if any(
+            sid.endswith(suf) for suf in fields.FACILITY_STORE_SUFFIXES
+        ) else SOURCE_GRID
         for rec in store.get("rows", []) or []:
             if not isinstance(rec, dict):
                 continue
-            c = _record_to_contact(rec, mst, default_company)
+            c = _record_to_contact(rec, mst, default_company, source)
             if c.name or c.phone or c.email:
                 # CHẨN ĐOÁN (quyết định "site trống" vs "scrape bỏ sót"): liên hệ
                 # có TÊN nhưng thiếu CẢ sđt lẫn email. Ghi DANH SÁCH KHÓA của bản
@@ -241,6 +259,7 @@ def merge_contacts(contacts: list[Contact]) -> list[Contact]:
                 existing.role = existing.role or c.role
                 existing.phone = existing.phone or c.phone
                 existing.email = existing.email or c.email
+                existing.source = existing.source or c.source
                 continue
             by_name[key] = c
             out.append(c)
@@ -292,7 +311,19 @@ def scrape_profile(page: "object", mst: str) -> CompanyProfile:
         logger.warning("MST %s: lỗi khi đọc lưới danh bạ — vẫn giữ phần field đơn.", mst)
         raw_contacts = []
 
-    profile.contacts = merge_contacts(raw_contacts)
+    # PIC CHÍNH (người phụ trách C/O, field đơn) cũng là một liên hệ của DanhBa_PIC,
+    # gốc = SOURCE_PIC. Đặt ĐẦU danh sách để merge_contacts coi là bản canonical:
+    # nếu cùng người này còn xuất hiện trong lưới, nguồn "C/O chính" được giữ và các
+    # ô trống được điền thêm từ lưới.
+    pic_first: list[Contact] = []
+    if profile.co_name or profile.co_phone or profile.co_email:
+        pic_first.append(Contact(
+            mst=profile.mst, company=company, role="Người phụ trách C/O",
+            name=profile.co_name, phone=profile.co_phone, email=profile.co_email,
+            source=SOURCE_PIC,
+        ))
+
+    profile.contacts = merge_contacts(pic_first + raw_contacts)
 
     # Sanity: không đọc được cả TÊN lẫn MST trên trang => gần như chắc chưa ở
     # đúng trang hồ sơ (hoặc Ext.Net chưa render). Đánh dấu để thấy rõ, đừng ghi

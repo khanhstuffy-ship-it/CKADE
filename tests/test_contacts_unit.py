@@ -9,7 +9,17 @@ thật lẫn trình duyệt. Toàn bộ dữ liệu là BỊA.
 from __future__ import annotations
 
 from src import fields
-from src.scrape import Contact, _pick, _record_to_contact, merge_contacts
+from src.scrape import (
+    SOURCE_FACILITY,
+    SOURCE_GRID,
+    SOURCE_PIC,
+    CompanyProfile,
+    Contact,
+    _pick,
+    _record_to_contact,
+    merge_contacts,
+)
+from src.selfcheck import collect_summary, collect_warnings, warnings_text
 
 
 # --- D1: _pick phải bỏ qua rỗng / chỉ-khoảng-trắng để thử khóa kế tiếp ---------
@@ -105,3 +115,62 @@ def test_merge_nameless_rows_dedup_by_full_tuple() -> None:
     out = merge_contacts(contacts)
     assert len(out) == 2
     assert {c.company for c in out} == {"Cơ sở 1", "Cơ sở 2"}
+
+
+# --- source field: giữ/hợp nhất khi gộp liên hệ ---------------------------------
+def test_record_to_contact_carries_source() -> None:
+    rec = {"FullName": "Ng", "Tel": "0911", "Email": "a@y.test"}
+    assert _record_to_contact(rec, "m", "Cty", SOURCE_GRID).source == SOURCE_GRID
+    assert _record_to_contact(rec, "m", "Cty", SOURCE_FACILITY).source == SOURCE_FACILITY
+
+
+def test_merge_keeps_source_and_prefers_first() -> None:
+    # PIC chính (C/O chính) thiếu email; cùng người trong lưới có email.
+    contacts = [
+        Contact(mst="m", company="Cty", name="Trần A", phone="0911", email="", source=SOURCE_PIC),
+        Contact(mst="m", company="Cty", name="Trần A", phone="0911", email="a@y.test", source=SOURCE_GRID),
+    ]
+    out = merge_contacts(contacts)
+    assert len(out) == 1
+    assert out[0].source == SOURCE_PIC        # nguồn bản canonical (đầu tiên) được giữ
+    assert out[0].email == "a@y.test"          # ô trống được điền từ lưới
+
+
+# --- self-check (0 token) -------------------------------------------------------
+def test_warnings_login_fail_and_scrape_error() -> None:
+    assert collect_warnings(CompanyProfile(mst="m", status="login_fail")) == [
+        "Không đăng nhập được (login_fail)"]
+    assert collect_warnings(CompanyProfile(mst="m", status="scrape_error")) == [
+        "Không đọc được trang hồ sơ (scrape_error)"]
+
+
+def test_warnings_ok_missing_fields_and_zero_pic() -> None:
+    p = CompanyProfile(mst="", company_name_vi="", status="ok")  # thiếu tên + MST + 0 PIC
+    w = collect_warnings(p)
+    assert "Thiếu tên công ty" in w
+    assert "Thiếu MST" in w
+    assert any("Không có PIC" in x for x in w)
+
+
+def test_warnings_ok_clean_when_has_pic() -> None:
+    p = CompanyProfile(mst="m", company_name_vi="Cty", co_name="Ng PIC", status="ok")
+    assert collect_warnings(p) == []
+    assert warnings_text(p) == ""
+
+
+def test_warnings_zero_pic_only_when_no_contacts_and_no_co_name() -> None:
+    # Có liên hệ lưới -> không cảnh báo 0 PIC dù co_name trống.
+    p = CompanyProfile(mst="m", company_name_vi="Cty", co_name="", status="ok",
+                       contacts=[Contact(mst="m", name="X", source=SOURCE_GRID)])
+    assert all("Không có PIC" not in x for x in collect_warnings(p))
+
+
+def test_collect_summary_counts_and_sources() -> None:
+    p = CompanyProfile(mst="m", company_name_vi="Cty", status="ok", contacts=[
+        Contact(mst="m", name="A", source=SOURCE_PIC),
+        Contact(mst="m", name="B", source=SOURCE_GRID),
+        Contact(mst="m", name="C", source=SOURCE_FACILITY),
+    ])
+    s = collect_summary(p)
+    assert s.startswith("3 liên hệ")
+    assert SOURCE_PIC in s and SOURCE_GRID in s and SOURCE_FACILITY in s
