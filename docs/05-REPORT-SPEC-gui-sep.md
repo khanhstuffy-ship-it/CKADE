@@ -7,8 +7,10 @@
 > `src/excel.py` trên nhánh `feat/fe-report-dashboard` (KHÔNG theo main).**
 > C.1 đã chốt. TongQuan + BarChart + STATUS_LABELS: Frontend làm xong trên nhánh đó.
 >
-> Bối cảnh real-run (orchestrator giữ PII): 28 tài khoản → 6 còn hạn / 22 hết
-> hạn; 6 account cào đủ 10/10 field + 27 liên hệ PIC. Số minh hoạ, không kèm data khách.
+> Bối cảnh real-run (orchestrator giữ PII): 28 tài khoản → **6 còn hạn / 22 hết
+> hạn**; 6 account cào đủ 10/10 field; **27 liên hệ PIC thô → 25 sau khử trùng**
+> (merge gộp 2 dòng trùng). Diagnostic xác nhận 4 trường "thiếu" là **Cơ sở SX để
+> trống thật trên cổng, KHÔNG phải bug**. Số minh hoạ, không kèm data khách.
 
 ---
 
@@ -39,14 +41,19 @@ Khớp `_write_dashboard()` / `_compute_stats()` / `DASHBOARD_SHEET="TongQuan"`:
   3. • Hết hạn (không đăng nhập được) — có %
   4. • Lỗi khi lấy hồ sơ — có %
   5. Tỉ lệ còn hạn
-  6. Tổng số PIC (người phụ trách / liên hệ)
-  7. TB số PIC / công ty còn hạn
+  6. Tổng số PIC (người phụ trách / liên hệ) — đếm **sau merge** (real-run: 25;
+     ghi chú kèm "27 thô, 25 sau khử trùng")
+  7. TB số PIC / công ty còn hạn (25/6 ≈ 4.2)
   - 3 dòng trạng thái tô accent theo `_STATUS_ACCENT`.
 - **BarChart** "Phân bố trạng thái công ty" (cột), nguồn là bảng F/G
   (Trạng thái | Số công ty) theo `_STATUS_ORDER`.
 
-> Quyết định 2: BarChart đã đủ → **không thêm pie**. Ghi chú phạm vi uỷ quyền
-> (loại trừ GACC) nên in ở cuối sheet — *đề xuất FE thêm nếu chưa có*.
+> Quyết định 2: BarChart đã đủ → **không thêm pie**.
+>
+> ⚠️ **BẮT BUỘC (điều kiện nghiệm thu report):** in **ghi chú phạm vi uỷ quyền
+> (loại trừ GACC)** ở cuối sheet TongQuan — đây là ranh giới PHÁP LÝ, không phải
+> trang trí. Nội dung gợi ý: *"Chỉ gồm tài khoản công ty sở hữu / được uỷ quyền.
+> Không bao gồm dữ liệu dò từ GACC/hải quan."* → FE phải thêm nếu chưa có.
 
 ---
 
@@ -103,7 +110,8 @@ MST | Tên công ty | Chức vụ/Phòng | Họ và tên | Điện thoại | Ema
 - **PIC trùng:** Backend `merge_contacts()` gộp cùng-người-2-lưới thành 1 dòng đủ
   → DanhBa_PIC là **nguồn SẠCH sau merge**. KHÔNG sheet "DanhBa_KhuTrung" (QĐ 1).
 - Thiếu tên → để TRỐNG (không "Valued Customer").
-- "Tổng PIC" ở TongQuan = số dòng DanhBa_PIC sau merge (phải khớp).
+- "Tổng PIC" ở TongQuan = số dòng DanhBa_PIC **sau merge** (real-run: 25; 27 là
+  số thô trước khử trùng — 2 dòng trùng được gộp).
 
 ---
 
@@ -128,7 +136,8 @@ MST | Tên công ty | Chức vụ/Phòng | Họ và tên | Điện thoại | Ema
 
 ### US-R4 (P1) — Báo cáo tự giải thích
 - [ ] TongQuan có tiêu đề + thời điểm tạo. *(FE done)*
-- [ ] Ghi chú phạm vi uỷ quyền (loại trừ GACC) cuối TongQuan. *(đề xuất FE thêm)*
+- [ ] **BẮT BUỘC** — Ghi chú phạm vi uỷ quyền (loại trừ GACC) cuối TongQuan
+      (điều kiện nghiệm thu; ranh giới pháp lý). *(FE thêm nếu chưa có)*
 - [ ] Tên file: `CKADE_Report_<YYYYMMDD>.xlsx`.
 
 ### US-R5 (P2) — An toàn PII
@@ -162,4 +171,12 @@ MST | Tên công ty | Chức vụ/Phòng | Họ và tên | Điện thoại | Ema
 - [x] Sheet TongQuan (metadata + KPI + BarChart) — **FE done** (9c29e06 / e07394f).
 - [x] STATUS_LABELS + tô màu/KPI theo status gốc — **FE done**, khớp C.1.
 - [ ] Cột "Nguồn" ở DanhBa_PIC — **chờ Backend** thêm `Contact.source`, rồi FE thêm cột.
-- [ ] *(nhỏ)* Ghi chú phạm vi uỷ quyền cuối TongQuan — đề xuất FE thêm nếu chưa có.
+- [ ] **BẮT BUỘC (blocker nghiệm thu)** — Ghi chú phạm vi uỷ quyền (loại trừ
+      GACC) cuối TongQuan. FE phải thêm nếu chưa có.
+
+## I. Số liệu nghiệm thu (real-run, orchestrator giữ PII)
+- Tài khoản: 28 → **6 còn hạn / 22 hết hạn** (0 lỗi lấy hồ sơ).
+- PIC: **27 thô → 25 sau khử trùng** (merge gộp 2 dòng trùng).
+- 4 trường "thiếu" = Cơ sở SX để trống thật trên cổng (không phải bug → không sửa).
+- KPI spec dùng **25 (sau merge)**, ghi chú kèm "27 thô".
+- **Chưa nghiệm thu cuối** — chờ orchestrator chốt merge core fix + `source`.
