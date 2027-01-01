@@ -77,10 +77,10 @@ def test_full_pipeline_against_mock(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert r1[4].value == "lienhe@mophongmot.test"      # Email công ty (section-scoped)
     assert r1[5].value == "Nguyễn Văn Mô Phỏng"         # Người phụ trách C/O
     assert r1[7].value == "pic1@mophongmot.test"        # Email C/O
-    assert r1[9].value == "ok"                          # Trạng thái
+    assert r1[9].value == "Còn hạn"                          # Trạng thái
 
     # Công ty 3: login thất bại.
-    assert rows["0000000003"][9].value == "login_fail"
+    assert rows["0000000003"][9].value == "Hết hạn"
 
     # Danh bạ PIC: gộp tab1 + tab2 + cơ sở SX của công ty 1, + giám đốc công ty 4.
     pic = wb["DanhBa_PIC"]

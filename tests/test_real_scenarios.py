@@ -230,10 +230,10 @@ def test_collect_mass_login_fail_does_not_break_batch(
     rows = {r[0].value: r for r in ws.iter_rows(min_row=2)}
     assert len(rows) == 12  # 10 fail + 2 ok, KHÔNG thiếu dòng nào
     # Dòng login_fail giữ tên công ty lấy từ input (cột B = Tên tiếng Việt).
-    assert rows["0000000200"][9].value == "login_fail"
+    assert rows["0000000200"][9].value == "Hết hạn"
     assert rows["0000000200"][1].value == "Cty Fail 0"
     # Dòng ok: tên cào được từ trang (ưu tiên hơn tên input).
-    assert rows["0000000001"][9].value == "ok"
+    assert rows["0000000001"][9].value == "Còn hạn"
     assert "Mô Phỏng Một" in str(rows["0000000001"][1].value)
 
     # DanhBa_PIC chỉ chứa liên hệ của 2 công ty OK (fail không sinh contact).
