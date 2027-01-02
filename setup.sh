@@ -10,7 +10,7 @@ echo "[1/4] Tạo môi trường ảo .venv ..."
 echo "[2/4] Nâng cấp pip ..."
 python -m pip install --upgrade pip -q
 echo "[3/4] Cài thư viện (playwright, openpyxl, dotenv) ..."
-pip install -r requirements.txt -q
+python -m pip install -r requirements.txt -q
 echo "[4/4] Tải trình duyệt Chromium cho Playwright ..."
 python -m playwright install chromium
 echo

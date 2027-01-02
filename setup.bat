@@ -7,7 +7,8 @@ call .venv\Scripts\activate.bat
 echo [2/4] Nang cap pip ...
 python -m pip install --upgrade pip -q
 echo [3/4] Cai thu vien ...
-pip install -r requirements.txt -q || goto :err
+REM Dung `python -m pip` thay vi pip.exe: mot so may bi Device Guard/WDAC chan .exe khong ky.
+python -m pip install -r requirements.txt -q || goto :err
 echo [4/4] Tai Chromium cho Playwright ...
 python -m playwright install chromium || goto :err
 echo.
