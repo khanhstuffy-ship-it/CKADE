@@ -10,3 +10,6 @@ graphify-out/
 # Ảnh lỗi chụp khi chạy thật = trang đã đăng nhập => chứa PII thật, KHÔNG commit
 data/error_screenshots/
 *.png
+
+# môi trường ảo (bootstrap)
+.venv/
