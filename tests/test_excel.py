@@ -141,6 +141,64 @@ def test_tonghop_status_shows_friendly_label(tmp_path: Path) -> None:
     assert ws.cell(row=2, column=10).value == STATUS_LABELS["login_fail"]
 
 
+def test_danhba_has_source_column(tmp_path: Path) -> None:
+    # Cột "Nguồn" (Contact.source) — đọc phòng thủ qua getattr.
+    assert LIENHE_HEADERS[-1] == "Nguồn"
+    c = Contact(mst="0000000000", name="A", role="NV C/O")
+    c.source = "Lưới danh bạ"  # Backend sẽ cấp; ở test gán động
+    p = CompanyProfile(mst="0000000000", company_name_vi="Co", status="ok", contacts=[c])
+    out = tmp_path / "src.xlsx"
+    write_excel([p], out)
+    ws = load_workbook(out)["DanhBa_PIC"]
+    assert ws.cell(row=1, column=7).value == "Nguồn"
+    assert ws.cell(row=2, column=7).value == "Lưới danh bạ"
+
+
+def test_danhba_source_missing_is_blank(tmp_path: Path) -> None:
+    # Chưa có Contact.source (contract cũ) vẫn chạy, ô Nguồn rỗng.
+    p = CompanyProfile(mst="0", status="ok", contacts=[Contact(mst="0", name="A")])
+    out = tmp_path / "nosrc.xlsx"
+    write_excel([p], out)
+    ws = load_workbook(out)["DanhBa_PIC"]
+    assert (ws.cell(row=2, column=7).value or "") == ""
+
+
+def test_tonghop_has_warning_column(tmp_path: Path) -> None:
+    assert TONGHOP_HEADERS[-1] == "Cảnh báo"
+    p = CompanyProfile(mst="0", company_name_vi="Co", status="ok")
+    p.warnings = ["Chỉ có 1 PIC", "Thiếu email"]
+    out = tmp_path / "warn.xlsx"
+    write_excel([p], out)
+    ws = load_workbook(out)["TongHop"]
+    assert ws.cell(row=1, column=11).value == "Cảnh báo"
+    assert "Chỉ có 1 PIC" in (ws.cell(row=2, column=11).value or "")
+
+
+def test_dashboard_has_authorization_note_and_warn_count(tmp_path: Path) -> None:
+    from src.excel import AUTHORIZATION_NOTE
+
+    p1 = CompanyProfile(mst="0", status="ok")
+    p1.warnings = ["x"]
+    p2 = CompanyProfile(mst="1", status="login_fail")
+    out = tmp_path / "dash2.xlsx"
+    write_excel([p1, p2], out)
+    ws = load_workbook(out)[DASHBOARD_SHEET]
+    joined = " ".join(str(c.value) for row in ws.iter_rows() for c in row if c.value)
+    assert "GACC" in joined  # ghi chú uỷ quyền bắt buộc
+    assert AUTHORIZATION_NOTE[:20] in joined
+
+
+def test_json_carries_source_and_warnings() -> None:
+    c = Contact(mst="0", name="A")
+    c.source = "Cơ sở SX"
+    p = CompanyProfile(mst="0", status="scrape_error", contacts=[c])
+    p.warnings = ["Lỗi lấy hồ sơ"]
+    data = build_report_dict([p])
+    assert data["summary"]["n_warnings"] == 1
+    assert data["companies"][0]["warnings"] == ["Lỗi lấy hồ sơ"]
+    assert data["contacts"][0]["source"] == "Cơ sở SX"
+
+
 def test_write_excel_highlights_failed_rows(tmp_path: Path) -> None:
     # Dòng login_fail phải được tô màu đỏ nhạt để dễ lọc (user: "có thể sẽ lỗi").
     profiles = [

@@ -80,9 +80,34 @@ def _mock_profiles() -> list[CompanyProfile]:
     ]
 
 
+def _apply_mock_source_and_warnings(profiles: list[CompanyProfile]) -> None:
+    """Gán NGUỒN cho từng liên hệ + CẢNH BÁO self-check (mô phỏng Backend).
+
+    Backend thật sẽ thêm Contact.source + CompanyProfile.warnings; ở mock ta gán
+    động (dataclass không slots) để xem trước cột Nguồn/Cảnh báo. Toàn GIẢ.
+    """
+    for p in profiles:
+        for c in p.contacts:
+            if "Cơ sở SX" in c.role:
+                c.source = "Cơ sở SX"
+            elif "C/O" in c.role:
+                c.source = "C/O chính"
+            else:
+                c.source = "Lưới danh bạ"
+        warns: list[str] = []
+        if p.status == "login_fail":
+            warns.append("Không đăng nhập được (hết hạn/sai MST)")
+        elif p.status == "scrape_error":
+            warns.append("Lỗi lấy hồ sơ — không đọc được tên/MST")
+        elif p.status == "ok" and len(p.contacts) < 2:
+            warns.append("Chỉ có 1 PIC — nên kiểm tra lại")
+        p.warnings = warns
+
+
 def main() -> None:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("data/output/mau_bao_cao_MOCK.xlsx")
     profiles = _mock_profiles()
+    _apply_mock_source_and_warnings(profiles)
     write_excel(profiles, out)
     out_json = out.with_suffix(".json")
     write_json(profiles, out_json)

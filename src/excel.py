@@ -64,9 +64,20 @@ LIENHE_HEADERS = [
     "Họ và tên",
     "Điện thoại",
     "Email",
+    "Nguồn",  # Contact.source: "C/O chính" | "Lưới danh bạ" | "Cơ sở SX"
 ]
+# Cột "Cảnh báo" (self-check của Backend) thêm sau "Trạng thái" trong TongHop.
+_TONGHOP_WARN_COL = len(TONGHOP_HEADERS) + 1
+TONGHOP_HEADERS = TONGHOP_HEADERS + ["Cảnh báo"]
 
 DASHBOARD_SHEET = "TongQuan"
+
+# Ghi chú ranh giới pháp lý — BẮT BUỘC hiện ở cuối sheet TongQuan (docs/06).
+AUTHORIZATION_NOTE = (
+    "PHẠM VI UỶ QUYỀN: Dữ liệu chỉ thu thập từ tài khoản doanh nghiệp do công ty "
+    "SỞ HỮU hoặc đã UỶ QUYỀN dịch vụ C/O (đăng nhập bằng MST của chính họ). "
+    "KHÔNG dùng danh sách dò, KHÔNG bao gồm GACC. Công cụ chỉ phục vụ tài khoản hợp pháp."
+)
 
 # Màu (ARGB, không có dấu #).
 _HEADER_FILL = "1F4E78"       # xanh đậm
@@ -88,11 +99,31 @@ _STATUS_ACCENT = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Đọc field MỚI của Backend một cách PHÒNG THỦ: contract có thể chưa merge.
+#   - Contact.source (str): gốc lưới của liên hệ.
+#   - CompanyProfile.warnings (list[str]) hoặc .warning (str): self-check.
+# getattr + fallback -> tool chạy được cả trước lẫn sau khi Backend thêm field.
+# ---------------------------------------------------------------------------
+def _source_of(contact) -> str:
+    return (getattr(contact, "source", "") or "").strip()
+
+
+def _warnings_of(profile) -> list[str]:
+    w = getattr(profile, "warnings", None)
+    if w is None:
+        s = getattr(profile, "warning", "") or ""
+        return [s.strip()] if s.strip() else []
+    if isinstance(w, str):
+        return [w.strip()] if w.strip() else []
+    return [str(x).strip() for x in w if str(x).strip()]
+
+
 def _col_width_for(header: str) -> int:
     """Độ rộng cột gợi ý theo loại dữ liệu (đọc được, không quá rộng)."""
     wide = {"Địa chỉ": 42, "Email": 28, "Email C/O": 28, "Ngành nghề KD": 40,
             "Tên tiếng Việt": 34, "Tên công ty": 34, "Người phụ trách C/O": 24,
-            "Họ và tên": 22, "Chức vụ/Phòng": 22}
+            "Họ và tên": 22, "Chức vụ/Phòng": 22, "Nguồn": 16, "Cảnh báo": 44}
     return wide.get(header, 16)
 
 
@@ -157,6 +188,18 @@ def _highlight_status_rows(ws, statuses: list[str], headers: list[str]) -> None:
             ws[f"{get_column_letter(c)}{r}"].fill = fill
 
 
+def _mark_warning_cells(ws, warn_rows: list[int], col: int) -> None:
+    """Tô nổi bật ô 'Cảnh báo' (vàng + chữ nâu đậm) cho dòng có self-check warning."""
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    letter = get_column_letter(col)
+    for r in warn_rows:
+        cell = ws[f"{letter}{r}"]
+        cell.fill = PatternFill("solid", fgColor="FFEB9C")
+        cell.font = Font(bold=True, color="8a6d00")
+
+
 # ---------------------------------------------------------------------------
 # Sheet 0 — TongQuan (dashboard cho sếp)
 # ---------------------------------------------------------------------------
@@ -170,11 +213,13 @@ def _compute_stats(profiles: list[CompanyProfile]) -> dict:
     n_ok = by_status[STATUS_OK]
     total_pic = sum(len(p.contacts) for p in profiles)
     avg_pic = (total_pic / n_ok) if n_ok else 0.0
+    n_warn = sum(1 for p in profiles if _warnings_of(p))
     return {
         "total": total,
         "by_status": by_status,
         "total_pic": total_pic,
         "avg_pic_per_ok": avg_pic,
+        "n_warn": n_warn,
     }
 
 
@@ -225,6 +270,7 @@ def _write_dashboard(ws, profiles: list[CompanyProfile]) -> None:
         ("Tỉ lệ còn hạn", pct(by_status[STATUS_OK]), None),
         ("Tổng số PIC (người phụ trách / liên hệ)", stats["total_pic"], None),
         ("TB số PIC / công ty còn hạn", round(stats["avg_pic_per_ok"], 1), None),
+        ("Số công ty có cảnh báo (self-check)", stats["n_warn"], None),
     ]
     r0 = 5
     ws.merge_cells(f"B{r0}:D{r0}")
@@ -285,8 +331,21 @@ def _write_dashboard(ws, profiles: list[CompanyProfile]) -> None:
     chart.y_axis.majorGridlines = None
     ws.add_chart(chart, f"F{chart_hdr_row + len(_STATUS_ORDER) + 2}")
 
+    # Ghi chú phạm vi uỷ quyền (loại trừ GACC) — BẮT BUỘC, cuối sheet.
+    note_row = r0 + len(rows) + 2
+    ws.merge_cells(f"B{note_row}:D{note_row + 2}")
+    nc = ws[f"B{note_row}"]
+    nc.value = AUTHORIZATION_NOTE
+    nc.font = Font(bold=True, color="8a6d00", size=10)
+    nc.fill = PatternFill("solid", fgColor="FFF2CC")
+    nc.alignment = Alignment(wrap_text=True, vertical="top", horizontal="left")
+    for rr in range(note_row, note_row + 3):
+        for k in ("B", "C", "D"):
+            ws[f"{k}{rr}"].fill = PatternFill("solid", fgColor="FFF2CC")
+            ws[f"{k}{rr}"].border = border
+
     ws.sheet_properties.pageSetUpPr = None
-    ws.print_area = f"A1:D{r0 + len(rows) + 1}"
+    ws.print_area = f"A1:D{note_row + 2}"
 
 
 def write_excel(profiles: list[CompanyProfile], output_path: Path) -> None:
@@ -312,15 +371,21 @@ def write_excel(profiles: list[CompanyProfile], output_path: Path) -> None:
     ws = wb.create_sheet("TongHop")
     ws.append(TONGHOP_HEADERS)
     statuses: list[str] = []
-    for p in profiles:
+    warn_rows: list[int] = []  # dòng (1-based) có cảnh báo, để tô nổi bật
+    for i, p in enumerate(profiles):
+        warnings = _warnings_of(p)
         ws.append([
             p.mst, p.company_name_vi, p.address, p.phone, p.email,
             p.co_name, p.co_phone, p.co_email, p.business_lines,
             STATUS_LABELS.get(p.status, p.status),
+            " • ".join(warnings),
         ])
         statuses.append(p.status)
+        if warnings:
+            warn_rows.append(i + 2)
     _style_sheet(ws, TONGHOP_HEADERS, len(profiles), pic_cols=_TONGHOP_PIC_COLS)
     _highlight_status_rows(ws, statuses, TONGHOP_HEADERS)
+    _mark_warning_cells(ws, warn_rows, _TONGHOP_WARN_COL)
 
     # --- Sheet 2: DanhBa_PIC (đích chính) ---
     ws2 = wb.create_sheet("DanhBa_PIC")
@@ -328,7 +393,7 @@ def write_excel(profiles: list[CompanyProfile], output_path: Path) -> None:
     n_contacts = 0
     for p in profiles:
         for c in p.contacts:
-            ws2.append([c.mst, c.company, c.role, c.name, c.phone, c.email])
+            ws2.append([c.mst, c.company, c.role, c.name, c.phone, c.email, _source_of(c)])
             n_contacts += 1
     _style_sheet(ws2, LIENHE_HEADERS, n_contacts)
 
@@ -356,9 +421,15 @@ def build_report_dict(profiles: list[CompanyProfile]) -> dict:
     def _pct(n: int) -> float:
         return round(n / total * 100, 1) if total else 0.0
 
+    def _contact_dict(c) -> dict:
+        d = asdict(c)
+        d["source"] = _source_of(c)  # đảm bảo luôn có khoá, kể cả khi chưa merge
+        return d
+
     companies: list[dict] = []
     contacts_flat: list[dict] = []
     for p in profiles:
+        cds = [_contact_dict(c) for c in p.contacts]
         companies.append({
             "mst": p.mst,
             "company_name_vi": p.company_name_vi,
@@ -371,9 +442,10 @@ def build_report_dict(profiles: list[CompanyProfile]) -> dict:
             "business_lines": p.business_lines,
             "status": p.status,
             "status_label": STATUS_LABELS.get(p.status, p.status),
-            "contacts": [asdict(c) for c in p.contacts],
+            "warnings": _warnings_of(p),
+            "contacts": cds,
         })
-        contacts_flat.extend(asdict(c) for c in p.contacts)
+        contacts_flat.extend(cds)
 
     return {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
@@ -385,6 +457,7 @@ def build_report_dict(profiles: list[CompanyProfile]) -> dict:
             "con_han_pct": _pct(by[STATUS_OK]),
             "total_pic": stats["total_pic"],
             "avg_pic_per_con_han": round(stats["avg_pic_per_ok"], 1),
+            "n_warnings": stats["n_warn"],
         },
         "companies": companies,
         "contacts": contacts_flat,

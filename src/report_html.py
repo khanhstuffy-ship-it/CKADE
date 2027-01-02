@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from src.excel import build_report_dict
+from src.excel import AUTHORIZATION_NOTE, build_report_dict
 from src.scrape import CompanyProfile
 from src.utils import get_logger
 
@@ -22,6 +22,7 @@ logger = get_logger(__name__)
 
 # Token để nhúng JSON; thay bằng payload đã escape "<" -> "\u003c" cho an toàn.
 _DATA_TOKEN = "/*__REPORT_DATA__*/"
+_NOTE_TOKEN = "__AUTHORIZATION_NOTE__"
 
 _TEMPLATE = r"""<!DOCTYPE html>
 <html lang="vi">
@@ -73,6 +74,8 @@ _TEMPLATE = r"""<!DOCTYPE html>
   .hidden{display:none}
   footer{color:var(--muted);font-size:11px;text-align:center;padding:16px}
   .empty{padding:24px;text-align:center;color:var(--muted)}
+  .note{background:var(--err-bg);border:1px solid #f0d58a;color:#7a5d00;border-radius:10px;padding:12px 14px;margin:14px 0 4px;font-size:12.5px;line-height:1.55}
+  .note b{color:#8a6d00}
 </style>
 </head>
 <body>
@@ -84,6 +87,8 @@ _TEMPLATE = r"""<!DOCTYPE html>
   <section class="cards" id="cards"></section>
   <div class="bar" id="bar"></div>
   <div class="bar-legend" id="legend"></div>
+
+  <div class="note"><b>⚖</b>&nbsp; __AUTHORIZATION_NOTE__</div>
 
   <div class="tabs">
     <button class="tab active" data-view="companies" id="tabCompanies"></button>
@@ -121,7 +126,8 @@ _TEMPLATE = r"""<!DOCTYPE html>
     {lbl:"Hết hạn", val:S.het_han, cls:"fail"},
     {lbl:"Lỗi lấy hồ sơ", val:S.loi, cls:"err"},
     {lbl:"Tổng PIC", val:S.total_pic, cls:""},
-    {lbl:"TB PIC / công ty còn hạn", val:S.avg_pic_per_con_han, cls:""}
+    {lbl:"TB PIC / công ty còn hạn", val:S.avg_pic_per_con_han, cls:""},
+    {lbl:"Có cảnh báo (self-check)", val:S.n_warnings, cls:"err"}
   ];
   var cw = document.getElementById("cards");
   cards.forEach(function(c){
@@ -155,11 +161,11 @@ _TEMPLATE = r"""<!DOCTYPE html>
     {k:"mst",h:"MST"},{k:"company_name_vi",h:"Tên tiếng Việt"},{k:"address",h:"Địa chỉ"},
     {k:"phone",h:"SĐT"},{k:"email",h:"Email"},
     {k:"co_name",h:"Người phụ trách C/O",pic:1},{k:"co_phone",h:"SĐT C/O",pic:1},{k:"co_email",h:"Email C/O",pic:1},
-    {k:"business_lines",h:"Ngành nghề KD"},{k:"__status",h:"Trạng thái"}
+    {k:"business_lines",h:"Ngành nghề KD"},{k:"__status",h:"Trạng thái"},{k:"__warn",h:"Cảnh báo"}
   ];
   var CONTACT_COLS = [
     {k:"mst",h:"MST"},{k:"company",h:"Tên công ty"},{k:"role",h:"Chức vụ/Phòng"},
-    {k:"name",h:"Họ và tên"},{k:"phone",h:"Điện thoại"},{k:"email",h:"Email"}
+    {k:"name",h:"Họ và tên"},{k:"phone",h:"Điện thoại"},{k:"email",h:"Email"},{k:"source",h:"Nguồn"}
   ];
 
   var view = "companies";
@@ -207,6 +213,10 @@ _TEMPLATE = r"""<!DOCTYPE html>
           var b=STATUS_BADGE[r.status]||"ok";
           var span=document.createElement("span"); span.className="badge "+b; span.textContent=r.status_label||r.status||"";
           td.appendChild(span);
+        } else if(c.k==="__warn"){
+          var w=(r.warnings&&r.warnings.length)?r.warnings.join(" • "):"";
+          td.textContent=w;
+          if(w){ td.style.background="#FFF2CC"; td.style.color="#8a6d00"; td.style.fontWeight="600"; }
         } else { td.textContent=(r[c.k]==null?"":r[c.k]); }
         tr.appendChild(td);
       });
@@ -236,7 +246,8 @@ def render_html_report(profiles: list[CompanyProfile]) -> str:
     data = build_report_dict(profiles)
     # escape "<" để payload không thể đóng thẻ </script>; "\u003c" là JSON hợp lệ.
     payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
-    return _TEMPLATE.replace(_DATA_TOKEN, payload)
+    note = (AUTHORIZATION_NOTE.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    return _TEMPLATE.replace(_DATA_TOKEN, payload).replace(_NOTE_TOKEN, note)
 
 
 def write_html_report(profiles: list[CompanyProfile], output_path: Path) -> None:
