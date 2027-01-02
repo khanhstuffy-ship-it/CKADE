@@ -68,6 +68,12 @@ LIENHE_HEADERS = [
     "Nguồn",
 ]
 
+AUTHORIZATION_NOTE = (
+    "⚠️ Phạm vi dữ liệu: Báo cáo chỉ gồm tài khoản công ty sở hữu hoặc được "
+    "uỷ quyền hợp lệ (khách hàng theo hợp đồng). KHÔNG bao gồm dữ liệu dò/tra "
+    "từ GACC hoặc nguồn hải quan."
+)
+
 DASHBOARD_SHEET = "TongQuan"
 
 # Màu (ARGB, không có dấu #).
@@ -292,11 +298,7 @@ def _write_dashboard(ws, profiles: list[CompanyProfile]) -> None:
     note_row = r0 + len(rows) + 3
     ws.merge_cells(f"A{note_row}:D{note_row}")
     cell = ws[f"A{note_row}"]
-    cell.value = (
-        "⚠️ Phạm vi dữ liệu: Báo cáo chỉ gồm tài khoản công ty sở hữu hoặc được "
-        "uỷ quyền hợp lệ (khách hàng theo hợp đồng). KHÔNG bao gồm dữ liệu dò/tra "
-        "từ GACC hoặc nguồn hải quan."
-    )
+    cell.value = AUTHORIZATION_NOTE
     cell.font = Font(italic=True, size=9, color="9C5700")
     cell.fill = PatternFill("solid", fgColor="FFF2CC")
     cell.alignment = Alignment(wrap_text=True, vertical="center")
@@ -389,6 +391,7 @@ def build_report_dict(profiles: list[CompanyProfile]) -> dict:
             "business_lines": p.business_lines,
             "status": p.status,
             "status_label": STATUS_LABELS.get(p.status, p.status),
+            "warnings": [w for w in (p.warnings or "").split("; ") if w],
             "contacts": [asdict(c) for c in p.contacts],
         })
         contacts_flat.extend(asdict(c) for c in p.contacts)
@@ -403,6 +406,7 @@ def build_report_dict(profiles: list[CompanyProfile]) -> dict:
             "con_han_pct": _pct(by[STATUS_OK]),
             "total_pic": stats["total_pic"],
             "avg_pic_per_con_han": round(stats["avg_pic_per_ok"], 1),
+            "n_warnings": sum(1 for p in profiles if (p.warnings or "").strip()),
         },
         "companies": companies,
         "contacts": contacts_flat,
