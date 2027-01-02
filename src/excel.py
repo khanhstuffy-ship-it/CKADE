@@ -287,8 +287,23 @@ def _write_dashboard(ws, profiles: list[CompanyProfile]) -> None:
     chart.y_axis.majorGridlines = None
     ws.add_chart(chart, f"F{chart_hdr_row + len(_STATUS_ORDER) + 2}")
 
+    # Ghi chú PHẠM VI UỶ QUYỀN (loại trừ GACC) — BẮT BUỘC: ranh giới pháp lý,
+    # không phải trang trí (xem docs/05-REPORT-SPEC mục BẮT BUỘC). Đặt cuối TongQuan.
+    note_row = r0 + len(rows) + 3
+    ws.merge_cells(f"A{note_row}:D{note_row}")
+    cell = ws[f"A{note_row}"]
+    cell.value = (
+        "⚠️ Phạm vi dữ liệu: Báo cáo chỉ gồm tài khoản công ty sở hữu hoặc được "
+        "uỷ quyền hợp lệ (khách hàng theo hợp đồng). KHÔNG bao gồm dữ liệu dò/tra "
+        "từ GACC hoặc nguồn hải quan."
+    )
+    cell.font = Font(italic=True, size=9, color="9C5700")
+    cell.fill = PatternFill("solid", fgColor="FFF2CC")
+    cell.alignment = Alignment(wrap_text=True, vertical="center")
+    ws.row_dimensions[note_row].height = 30
+
     ws.sheet_properties.pageSetUpPr = None
-    ws.print_area = f"A1:D{r0 + len(rows) + 1}"
+    ws.print_area = f"A1:D{note_row}"
 
 
 def write_excel(profiles: list[CompanyProfile], output_path: Path) -> None:
